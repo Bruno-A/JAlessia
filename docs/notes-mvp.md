@@ -624,6 +624,196 @@ par le code et les événements simulés uniquement), lecture de la roue des cou
 posés mais non testés avec un lecteur), renommage des tenues (non prévu), liste de garde-robe au-delà
 de 2 entrées (défilement interne du volet non sollicité en test).
 
+### Écran Sac : noms dans les cases, détail au clic, portrait du personnage (2026-12-24, demande de Bruno)
+
+Demande de Bruno, sur le build validé (`67986be`, branche `sac-inventaire` dans le worktree
+`.worktrees/sac-inventaire`) :
+
+- nom de chaque objet dans sa case (lisible, sur 2 lignes au plus) ;
+- sous la grille, uniquement le détail de la case cliquée (nom, quantité, description) ; une seule
+  case sélectionnée et mise en évidence ; zone vide avant clic (un indice d'une ligne toléré) ;
+- personnage du joueur visible dans le Sac avec sa tenue actuelle (y compris portée depuis
+  Paramètres), représentation seule, sans équipement d'accessoires ;
+- aucun ascenseur en 1280×720 ni en 820×1180 ;
+- kobans, bouton fermer et quantitatifs inchangés ;
+- rendu du portrait à l'ouverture ou à la demande, jamais en continu.
+
+Réalisation :
+
+- **`app/src/render/app/bagPortrait.ts`** (nouveau) : `createBagPortrait(buildRig)` rend un canvas
+  WebGL dédié au panneau (`#bag-portrait`, 200×300 sur bureau, 180×270 en tablette/portrait, 100 %×150
+  sur téléphone ≤620 px), peint avec la scène d'aperçu existante (`createPreviewStage()`, fond papier,
+  caméra orthographique, pose neutre, sans `rig.update` donc sans animation). Le rig est reconstruit
+  seulement si la signature du look change (`fur|robe|sash|eye|hat|outfit|accessory|body|tail|ears`).
+  Un rendu survient au montage (ouverture du Sac, re-rendu du panneau), au redimensionnement, et à la
+  réouverture si la tenue a changé ; aucun `setAnimationLoop` ni boucle rAF. Canvas et renderer créés
+  au premier affichage du Sac seulement (le contexte WebGL du jeu n'est pas partagé : l'affichage en
+  jeu n'est pas touché). Un compteur `renders()` et la signature `look()` sont exposés dans
+  `window.__alessia` (`bagPortraitRenders()`, `bagPortraitLook()`).
+- **`app/src/game.ts`** : instancie `createBagPortrait(buildPlayerRig)`, branche `attachBagPortrait`
+  (remonte le portrait seulement en `playing`), rappelle `bagPortrait.refresh()` dans `onResize`.
+- **`app/src/ui/ui.ts`** : panneau `bag` réécrit en `.bag-layout` (portrait à gauche, `.bag-main` à
+  droite) : cases de 7 colonnes (`button.bag-slot.is-filled[data-item][aria-pressed][aria-label]`
+  avec `.bag-glyph`, `.bag-count` `×N`, `.bag-name`), cases vides `div.bag-slot[aria-hidden]`,
+  zone `.bag-detail#bag-detail[aria-live=polite]` sous la grille. Sélection unique
+  (`bagSelected`), remise à zéro à chaque ouverture ; `selectBagSlot` met à jour `aria-pressed`,
+  la classe `.is-selected` et le seul `#bag-detail` (pas de reconstruction du panneau, donc pas de
+  nouveau rendu du portrait). `openPanel` retire `.hidden` avant `rerenderPanel()` pour que le host
+  ait une taille mesurable au premier rendu.
+- **`app/src/style.css`** : panneau Sac `min(880px, 100%)`, `.bag-layout` 200 px + `1fr`,
+  `.bag-portrait` 200×300 (180×270 sous 900 px ou portrait, pleine largeur au-dessus de la grille
+  sous 620 px), `.bag-name` 12 px sur 2 lignes (`-webkit-line-clamp: 2`, `overflow-wrap: anywhere`),
+  `.bag-detail` hauteur minimale 78 px pour éviter les sauts.
+
+Mesures (Chrome headless `--headless=new`, profil neuf, build de production servi par
+`vite preview`) :
+
+| Mesure | Bureau 1280×720 | Tablette 820×1180 (tactile CDP) |
+| --- | --- | --- |
+| Panneau | 880×568 (haut 76, bas 644) | 792×531 (haut 324, bas 856) |
+| Débordement / ascenseur | `panelBody` 501 = 501, document 720 = 720 | `panelBody` 464 = 464, document 1180 = 1180 |
+| Grille | 7 × 84 px (624×354) | 7 × 74,86 px (560×317) |
+| Détail sous la grille | 624×78 | 624×78 |
+| Portrait | 200×300, canvas 198×298 (buffer identique) | 180×270, canvas 178×268 |
+| Noms | « Baie de renard » 2 lignes (h 28, w 74), « Herbe-lune » 1 ligne (h 14, w 62) | « Baie de renard » 2 lignes (h 28, w 65), « Herbe-lune » 1 ligne (w 62) |
+| Cases | 28 (2 remplies : baie ×4, herbe ×5) | 28 (mêmes données) |
+| Rendu portrait à l'ouverture | 1 | 1 |
+| Rendu après repos Sac ouvert | 1 après 10 s (aucun rendu supplémentaire) | 1 après 2,5 s |
+| Clic/tap baie puis herbe | 1 seule `.is-selected`, `aria-pressed`, détail mis à jour, rendus inchangés | idem |
+| Clavier (focus + Entrée sur la case baie) | sélection baie | — |
+| Redimensionnement → retour | +1 puis +1 rendu ; canvas 178×268 à 700×900 | +1 puis +1 rendu |
+| Fermeture (1,3 s) / réouverture | 0 rendu / +1, sans sélection, détail = indice | 0 / +1 |
+| Sac vide | 28 cases, 0 remplie, « Votre sac est vide. » | idem |
+| Tenue portée depuis Paramètres puis Sac rouvert | +1 rendu, `bagPortraitLook()` = nouvelle signature | +1 rendu, signature changée |
+
+- Analyse des captures (PIL) : l'intérieur du portrait contient 44,1 % (bureau) / 45,2 % (tablette)
+  de pixels hors fond ; les captures (a) avant clic, (b) case cliquée et (c) sac vide sont identiques
+  pixel pour pixel dans la zone du portrait (0,0 % de différence) → aucun rendu au clic ni au repos ;
+  (a) vs (d) tenue portée : 48,1 % / 49,4 % de différence → le personnage affiché suit la tenue.
+- **CPU au repos (écran de création, 10 s après 30 s de stabilisation)** : OS total 0,11 s / 10,37 s
+  (1,1 % d'un cœur ; `browser` 0,06 s, `renderer` 0,05 s, `gpu` 0,00 s) ; CDP : `TaskDuration`
+  0,001 s / 10,02 s (0,0 %), `ScriptDuration` 0,00 s, `LayoutCount` 0, `previewRenders` 1. Un seul
+  contexte WebGL supplémentaire est créé, et seulement à l'ouverture du Sac ; au repos il n'est pas
+  sollicité.
+- Seule erreur console observée : `favicon.ico` 404 (préexistante).
+
+Non vérifié : tablette physique (tactile et tap simulés par CDP), téléphone 390×844 sur cet écran
+(la règle ≤620 px place le portrait au-dessus de la grille mais aucune capture n'a été prise),
+noms d'objets de plus de 2 lignes (seuls les 2 objets actuels existent), lecteur d'écran (libellés
+`aria-label` et `aria-live` posés, non testés), position des accessoires non équipés (par
+construction le portrait ne montre que le personnage et sa tenue).
+
+### Vue de jeu : fond déplaçable, portée de vue, brouillard et zones connues (2026-12-24, demande de Bruno)
+
+Demande de Bruno (worktree `.worktrees/sac-inventaire`, branche `sac-inventaire`, non commité) :
+
+- clic ou doigt maintenu puis glissé : le fond se déplace, le personnage reste immobile dans le
+  monde ; au relâchement, la vue revient sur lui ; un simple clic/tap au sol le déplace toujours ;
+  un glissé ne déclenche aucun déplacement ; les boutons de l'interface ne sont pas gênés ; au
+  tactile, ni menu contextuel ni sélection de texte pendant le geste ;
+- portée de vue : brouillard avec mémoire d'exploration (terrain exploré visible, jamais vu
+  masqué, mémorisé dans la sauvegarde) et zones connues sans y être allé (un parchemin et des
+  répliques de PNJ) ; ce qui est hors de portée n'est pas affiché en direct (PNJ masqués pendant
+  le déplacement du fond) ; au zoom par défaut en jeu normal, la portée couvre tout ce que la
+  caméra montre autour du personnage (aucune brume sans zoomer au-delà ni déplacer le fond) ;
+  anciennes sauvegardes compatibles ; rendu pastel et contours à l'encre sans alourdir ;
+- CPU au repos inchangé, écran Sac de la passe précédente sans régression.
+
+Réalisation :
+
+- **`app/src/simulation/exploration.ts`** (nouveau, sans Three.js ni DOM) : `VIEW_RADIUS = 24` ;
+  grille de cases de 1,5 unité (origine −54 ; −66, 72 × 74 cases, soit 108 × 111 unités) ;
+  `EXPLORE_RADIUS = 24,75` (portée + demi-case, pour que tout le cadre du zoom par défaut soit
+  exploré) ; `EXPLORE_STEP = 0,7` ; `paintCircle`, `encodeExplored`/`decodeExplored` (chaîne de
+  5 328 caractères `'0'`/`'1'`, ~5 Ko), `exploredGridFrom` (repli : disque autour du joueur si le
+  champ manque), `knownGridFromFlags` ; `REVEAL_ZONES` : `sanctuaire` (6 ; −30,5 ; r 13, « le
+  sanctuaire du Grand Renard »), `clairiere` (−12,4 ; −26,6 ; r 9,5, « la clairière du
+  renardeau »), `bosquet` (15,2 ; −22,8 ; r 9,5, « le bosquet de bambous »).
+- **`app/src/simulation/state.ts`** : champ `GameState.explored` (chaîne) initialisé par
+  `createInitialState` ; `normalizeState` le reconstruit (`exploredGridFrom`) : une ancienne
+  sauvegarde sans ce champ reçoit le disque exploré autour de sa position sauvegardée ;
+  `SAVE_VERSION` reste 1 ; les révélations passent par `state.flags` (`reveal_sanctuaire`,
+  `reveal_clairiere`, `reveal_bosquet`, `parchemin_lu`).
+- **`app/src/input/cameraRig.ts`** : décalage temporaire (`panX/panZ`) entre le suivi du
+  personnage et la cible de caméra ; `panByPixels` (le contenu suit le doigt, le vertical est
+  divisé par sin(élévation)) ; **limite de déplacement : 72 % du demi-cadre visible dans chaque
+  axe écran** (ellipse : 72 % de la demi-hauteur au sol vers le haut ou le bas, 72 % de la
+  demi-largeur sur les côtés) — le personnage reste toujours à l'écran. Valeurs mesurées :
+  bureau 1280×720 → 9,98 unités (haut) et 10,24 (côté) au zoom 1, 15,46 et 15,87 au zoom arrière
+  1,55, 6,18 et 6,35 au zoom rapproché 0,62 ; tablette 820×1180 → 14,34 et 5,75 au zoom 1, 22,23
+  et 8,92 au zoom 1,55. Pendant le geste la caméra suit presque immédiatement (lissage
+  k = 26), au relâchement elle revient doucement sur le personnage (k = 7).
+- **`app/src/input/controls.ts`** : seuil de glisse 14 px (même seuil que le tap) ; le glisse
+  démarre avec le déplacement déjà parcouru ; un geste qui a glissé ne déclenche jamais `onTap` ;
+  un deuxième doigt termine le glisse et passe au pincement ; `contextmenu` et `selectstart`
+  annulés sur le canevas ; `blur` termine le geste. Correction trouvée par le harnais : la
+  position du pointeur était écrasée avant le calcul du delta, si bien que le fond ne suivait
+  que le premier mouvement ; la position précédente est maintenant conservée.
+- **`app/src/style.css`** : `#viewport canvas` : `touch-action: none`, `user-select: none`,
+  `-webkit-touch-callout: none`, `-webkit-tap-highlight-color: transparent`.
+- **`app/src/render/app/viewMask.ts`** (nouveau) : texture RG8 72 × 74 (R = exploré, G = connu)
+  partagée par `engravingShared.uMask` ; `load(explored, flags, x, z)`, `explore(x, z)` (peint
+  le disque et ne remet la texture à jour que si des cases ont changé), `reveal(id)`,
+  `exploredGrid()`, `exploredAt`, `knownAt`, `uploads()`.
+- **`app/src/render/engraving/engraving.ts`** : fonction GLSL `fogPaper` (uniformes `uMask`,
+  `uMaskRect`, `uReveal`), appliquée aux surfaces **et** aux contours à l'encre : **jamais vu** =
+  lavis lilas clair nuageux opaque (deux tons + bruit) avec hachures de carte et trait d'encre à
+  la frontière ; **connu non visité** = terrain lisible sous un voile clair bleu-lilas, hachures
+  croisées et frontière en pointillés ; **exploré** = rendu normal. `uReveal` vaut 1 seulement
+  autour du rendu de la scène de jeu (l'aperçu de création et le portrait du Sac restent
+  intacts). Aucun appel de rendu ni boucle supplémentaire.
+- **`app/src/render/world/dynamic.ts`** : `buildScroll` — parchemin sur socle (poteau, planche,
+  feuille à lignes d'encre, sceau vermillon, auvent).
+- **`app/src/simulation/dialogs.ts`** : action `reveal` (zone) ; **Ancienne Sayuri** → « Le Bois
+  du Grand Renard ? » révèle le **sanctuaire** ; **Kenta** → « Une rumeur ? » révèle le
+  **bosquet de bambous** (mention ajoutée si la zone est déjà connue).
+- **`app/src/game.ts`** : parchemin « du Grand Renard » (1,35 ; 2,35) près du petit sanctuaire de
+  la place, interactif (« Lire / Relire le parchemin du Grand Renard ») → révèle la **clairière
+  du renardeau** (bannière 5,2 s) ; bannière « Zone révélée » sur les répliques ; `viewMask`
+  chargé à l'entrée en jeu, `state.explored` réécrit quand des cases changent ; visibilité par
+  portée (`isInView`, rayon 24) des PNJ, lanternes, herbes, buissons, braseros, renardeau, hibou
+  et parchemin (les marqueurs enfants suivent) ; le tap ne vise que les interactifs à portée et
+  la destination au sol est bornée à 22,5 unités ; le glisse annule marche et interaction en
+  attente ; message de bienvenue mis à jour (« Touchez le sol pour marcher ; maintenez et
+  glissez pour regarder autour. ») ; débogage `view` (`radius`, `pan`, `camera`, `gestures`,
+  `exploredAt`, `knownAt`, `maskUploads`, `npcs`, `objects`, `revealZone`, `readParchment`) et
+  `groundAtScreen`.
+- **`app/src/ui/ui.ts`** : aide Paramètres, ligne « Regarder autour ».
+
+Mesures (harnais `view-check.mjs`, Chrome headless `--headless=new`, profil neuf, build de
+production servi par `vite preview`) :
+
+| Mesure | Bureau 1280×720 (souris) | Tablette 820×1180 (tactile CDP) |
+| --- | --- | --- |
+| Vue par défaut, zoom 1 : 4 coins du cadre | explorés (20,45 et 18,78 u du joueur) ; 8 points à 26 u : aucun exploré | explorés (22,35 et 20,12 u) ; 8 points à 26 u : aucun exploré |
+| Glisse maintenu (90×180 px / 70×230 px) | pan 6,93 u haut, −2,00 côté (ratio 0,72) ; joueur immobile (0 ; 6,5) ; 0 tap, +1 geste de glisse | pan 7,76 u haut, −1,36 côté (ratio 0,59) ; joueur immobile ; 0 tap, +1 geste |
+| Personnage à l'écran (avant → pendant → après) | (640 ; 358) → (730 ; 538) → (640 ; 358) | (410 ; 588) → (480 ; 818) → (410 ; 588) |
+| Relâchement (1,4 s après) | pan 0, caméra sur le joueur (écart < 0,001), 0 tap | idem |
+| Clic/tap au sol | 1 tap ; arrivée (1,65 ; 3,82) pour la cible (1,60 ; 3,90) | 1 tap ; arrivée (1,60 ; 3,89) |
+| Tactile simulé : glisse au doigt (170 px) | pan 6,54 u ; joueur immobile ; 0 tap ; +1 glisse ; retour | pan 5,74 u ; idem |
+| Tactile simulé : tap au doigt | 1 tap ; arrivée (−0,69 ; 5,19) à 0,07 u de la cible | 1 tap ; arrivée (−0,70 ; 5,27) à 0,10 u |
+| CSS du canevas | `touch-action: none`, `user-select: none`, `contextmenu` et `selectstart` annulés | idem |
+| PNJ pendant le pan (joueur à 4 ; −15, zoom 1,55, quart de tour) | visibles : Sayuri 18,0, Kenta 14,4, Tamako 21,7, Taro 18,1 u ; masqués dans le cadre : Hana 24,9, Ren 26,3 u ; règle « visible = distance ≤ 24 » vérifiée | mêmes PNJ et distances, positions écran dans le cadre |
+| Zone masquée → explorée (même cadrage, 20 points sondés) | 10 masqués → 6 explorés ; 4 restent masqués (bord du cadre) | 10 → 6 explorés ; 4 restent masqués |
+| Parchemin (tap → marche → lecture) | lu (« tap-marche »), bannière « Parchemin du Grand Renard », `parchemin_lu = 1`, `reveal_clairiere = 1` ; zone connue (connu, non exploré) ; centre à l'écran (842 ; 96) | lu de même ; centre à l'écran (625 ; 311) |
+| Dialogue Sayuri (tap PNJ → option « Le Bois du Grand Renard ? ») | ouvert, `reveal_sanctuaire = 1`, bannière « Zone révélée — Le sanctuaire du Grand Renard sort de la brume. » ; centre connu à l'écran (1 068 ; 280) | ouvert, idem ; centre à l'écran (223 ; 355) |
+| Kenta « Une rumeur ? » (vérification numérique) | `reveal_bosquet = 1`, bosquet connu et non exploré | idem |
+| Ancienne sauvegarde (champ `explored` et flags de révélation retirés) | « Continuer » visible, partie chargée ; `explored` reconstruit : 5 328 cases dont 853 explorées (disque de 24,75 u) ; joueur et +20 u explorés, +28 u non ; 0 flag de révélation ; 9 points masqués / 11 explorés dans le cadre déplacé | idem (10 / 10) |
+| CPU au repos (écran de création, 10 s après 30 s de stabilisation) | 0,17 s / 10,28 s et 0,19 s / 10,36 s (1,7 à 1,8 % d'un cœur ; browser 0,09–0,11 s, renderer 0,05–0,08 s, utility 0,02 s, GPU 0,00 s) ; CDP : `TaskDuration` 0,001 s / 10 s, `ScriptDuration` 0, `LayoutCount` 0, `previewRenders` 1 | — |
+| Écran Sac (non-régression, `bag-check.mjs`) | panneau 880×568, corps 501 = 501, portrait 200×300 (canvas 198×298), 1 rendu à l'ouverture, 1 après repos | panneau 792×531, corps 464 = 464, portrait 180×270 (canvas 178×268), 1 rendu |
+| Erreurs console | 0 (hors `favicon.ico` 404, préexistante) | 0 (hors `favicon.ico` 404) |
+
+- `tsc --noEmit` et `npm run build` passent ; aucune erreur console pendant les harnais.
+- Captures de la passe : 184–193 (bureau) et 194–203 (tablette), voir le tableau des captures.
+
+Non vérifié : tablette physique (tactile, glisse et tap simulés par CDP) ; téléphone 390×844
+(non retesté pour cette vue) ; écran très large (au-delà d'un ratio de 2,56, la largeur du cadre
+au zoom 1 dépasse 24 unités : la brume serait visible sur les côtés au lieu du bord) ; le rendu
+« connu » n'est visible qu'au-delà de 24,75 unités du personnage, donc en zoom arrière et/ou en
+déplaçant le fond (les zones révélées sont hors du disque déjà exploré autour du lieu de la
+révélation) ; les PNJ masqués restent comptés par le gameplay (portée d'interaction inchangée,
+seul l'affichage est masqué).
+
 ### Non vérifié / limites connus
 
 - Pas de test sur tablette physique : le tactile est simulé (événements pointeur tactiles).
@@ -724,4 +914,23 @@ de 2 entrées (défilement interne du volet non sollicité en test).
 | `172-zoom-baton-feu-follet.png` | Zoom ×3 : feu-follet posé dans la coupelle au sommet du bâton |
 | `173-zoom-sac-cueillette.png`, `174-zoom-sac-cueillette-cote.png` | Zoom ×3 : sac de cueillette refait, face et de côté |
 | `175-debut-partie-final-1280x720.png` | Début de partie réel (smoke-play) sur le build final des corrections |
+| `176-sac-plusieurs-objets-1280x720.png` | Sac 1280×720 : 28 cases, noms dans les cases, portrait du personnage, détail vide (indice) |
+| `177-sac-case-selectionnee-1280x720.png` | Sac 1280×720 : case « Baie de renard » sélectionnée et détail affiché |
+| `178-sac-vide-1280x720.png` | Sac 1280×720 : sac vide (28 cases vides, « Votre sac est vide. ») |
+| `179-sac-personnage-tenue-1280x720.png` | Sac 1280×720 : tenue portée depuis Paramètres visible dans le portrait |
+| `180-sac-plusieurs-objets-820x1180.png` | Sac 820×1180 : mêmes données, portrait à côté de la grille |
+| `181-sac-case-selectionnee-820x1180.png` | Sac 820×1180 : case sélectionnée au tap et détail affiché |
+| `182-sac-vide-820x1180.png` | Sac 820×1180 : sac vide |
+| `183-sac-personnage-tenue-820x1180.png` | Sac 820×1180 : tenue portée visible dans le portrait |
+| `184-defaut-sans-brume-1280x720.png` | Vue de jeu par défaut (zoom 1) : aucune brume visible, PNJ du village visibles |
+| `185-fond-deplace-1280x720.png` | (a) Fond déplacé pendant un glissé maintenu (souris), personnage immobile dans le monde |
+| `186-retour-vue-1280x720.png` | (b) Au relâchement : la vue est revenue sur le personnage |
+| `187-tactile-glisse-1280x720.png` | Glissé tactile simulé (doigt, souris désactivée) : fond déplacé, personnage immobile, aucun tap |
+| `188-pnj-portee-1280x720.png` | (c) Pan vers le village : Sayuri, Kenta, Tamako, Taro visibles (≤ 24 u), Hana et Ren hors portée masqués |
+| `189-zone-masquee-1280x720.png` | (d) Zone non explorée : lavis lilas et hachures, trait d'encre à la frontière |
+| `190-zone-exploree-1280x720.png` | (d) Même cadrage après exploration : terrain visible, le bord du cadre reste masqué |
+| `191-parchemin-zone-connue-1280x720.png` | (e) Bannière du parchemin : la clairière du renardeau devient connue (voile clair, hachures, pointillés) |
+| `192-dialogue-zone-connue-1280x720.png` | (f) Réplique de l'Ancienne Sayuri : bannière « Zone révélée », sanctuaire connu (voile + pointillés) |
+| `193-ancienne-sauvegarde-1280x720.png` | (g) Ancienne sauvegarde chargée : « Partie restaurée. », disque exploré autour de la position sauvegardée, brume au-delà |
+| `194-defaut-sans-brume-820x1180.png` … `203-ancienne-sauvegarde-820x1180.png` | Mêmes 10 vues en 820×1180 (tablette, tactile CDP) : défaut, fond déplacé, retour, glissé tactile, PNJ, zone masquée, zone explorée, parchemin, dialogue, ancienne sauvegarde |
 | `prototype-iso.png` | Ancien prototype isométrique (avant MVP) |

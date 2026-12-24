@@ -34,6 +34,7 @@ import {
   type ChoiceDef,
   type Familiar,
   type GameState,
+  type ItemId,
   type OutfitLook,
   type QuestId,
   type QuestStatus,
@@ -50,6 +51,8 @@ export interface UIHandlers {
   rotatePreview(delta: number): void;
   /** Incline l'apercu du personnage vers l'avant (> 0) ou l'arriere (< 0), en radians. */
   tiltPreview(delta: number): void;
+  /** Affiche le portrait du personnage (tenue actuelle) dans l'hote fourni par le panneau Sac. */
+  attachBagPortrait(host: HTMLElement): void;
   startGame(char: CharacterInfo): void;
   continueGame(): void;
   interact(): void;
@@ -253,6 +256,8 @@ export function createUI(): UI {
   let toastTimer = 0;
   let bannerTimer = 0;
   let resetArmed = false;
+  // Panneau Sac : cle de l'objet dont le detail est affiche sous la grille (null = aucune selection).
+  let bagSelected: ItemId | null = null;
 
   // --- Creation de personnage ---
   type ColorKey = "fur" | "robe" | "sash" | "eye";
@@ -851,38 +856,53 @@ export function createUI(): UI {
     },
 
     bag: (state) => {
-      const wrap = el("div", "stack");
-      const info = el("p", "muted", `Inventaire (28 emplacements). Kobans : ${state.kobans}.`);
-      wrap.append(info);
+      const entries = (Object.keys(ITEMS) as ItemId[]).filter((k) => itemCount(state, k) > 0);
+      if (bagSelected && !entries.includes(bagSelected)) bagSelected = null;
+      const layout = el("div", "bag-layout");
+
+      // Colonne du personnage : le canvas y est monte par le jeu (game.ts), une seule fois.
+      const portrait = el("aside", "bag-portrait");
+      portrait.id = "bag-portrait";
+      portrait.setAttribute("aria-label", "Votre personnage");
+      layout.append(portrait);
+
+      const main = el("div", "bag-main");
+      main.append(el("p", "muted", `Inventaire (28 emplacements). Kobans : ${state.kobans}.`));
+
       const grid = el("div", "bag-grid");
-      const entries = (Object.keys(ITEMS) as (keyof typeof ITEMS)[]).filter((k) => itemCount(state, k) > 0);
       for (let i = 0; i < 28; i += 1) {
-        const slot = el("div", "bag-slot");
         const key = entries[i];
-        if (key) {
-          const def = ITEMS[key];
-          const glyph = el("span", "bag-glyph", def.glyph);
-          glyph.style.color = def.color;
-          slot.append(glyph, el("span", "bag-count", `×${itemCount(state, key)}`));
-          slot.title = def.name;
+        if (!key) {
+          const empty = el("div", "bag-slot");
+          empty.setAttribute("aria-hidden", "true");
+          grid.append(empty);
+          continue;
         }
+        const def = ITEMS[key];
+        const count = itemCount(state, key);
+        const selected = bagSelected === key;
+        const slot = el("button", `bag-slot is-filled${selected ? " is-selected" : ""}`);
+        slot.type = "button";
+        slot.dataset.item = key;
+        slot.setAttribute("aria-pressed", selected ? "true" : "false");
+        slot.setAttribute("aria-label", `${def.name}, quantité ${count}`);
+        const glyph = el("span", "bag-glyph", def.glyph);
+        glyph.style.color = def.color;
+        slot.append(glyph, el("span", "bag-count", `×${count}`), el("span", "bag-name", def.name));
+        slot.addEventListener("click", () => selectBagSlot(key));
         grid.append(slot);
       }
-      wrap.append(grid);
-      const list = el("div", "stack-sm");
-      if (entries.length === 0) list.append(el("p", "muted", "Votre sac est vide."));
-      for (const key of entries) {
-        const def = ITEMS[key];
-        const row = el("div", "item-row");
-        const glyph = el("span", "item-glyph", def.glyph);
-        glyph.style.color = def.color;
-        const txt = el("div");
-        txt.append(el("strong", "", `${def.name} ×${itemCount(state, key)}`), el("div", "muted", def.desc));
-        row.append(glyph, txt);
-        list.append(row);
-      }
-      wrap.append(list);
-      return wrap;
+      main.append(grid);
+
+      // Zone sous la grille : uniquement le detail de la case selectionnee (vide avant tout clic).
+      const detail = el("div", "bag-detail");
+      detail.id = "bag-detail";
+      detail.setAttribute("aria-live", "polite");
+      main.append(detail);
+
+      layout.append(main);
+      fillBagDetail(detail, state);
+      return layout;
     },
 
     familiars: (state) => {
@@ -929,6 +949,7 @@ export function createUI(): UI {
         controls.append(el("div", "help-key", k), el("div", "help-val", v));
       };
       add("Se déplacer", "Touchez / cliquez le sol, ou ZQSD / WASD / flèches");
+      add("Regarder autour", "Maintenez le clic ou le doigt puis faites glisser le fond (la vue revient au personnage au relâchement)");
       add("Parler, examiner, cueillir", "Bouton « Interagir » ou touche Espace / Entrée (ou touchez l'élément)");
       add("Feu-follet (Sorcier)", "Bouton « Feu-follet » ou touche F — rallume les lanternes");
       add("Pouvoir du familier", "Bouton « Familier » ou touche R — éveille les braseros");
@@ -1086,17 +1107,56 @@ export function createUI(): UI {
     return card;
   }
 
+  /** Remplit la zone sous la grille du Sac : detail de la case selectionnee, sinon rien (indice d'une ligne). */
+  function fillBagDetail(detail: HTMLElement, state: GameState): void {
+    detail.replaceChildren();
+    if (bagSelected) {
+      const def = ITEMS[bagSelected];
+      const row = el("div", "item-row");
+      const glyph = el("span", "item-glyph", def.glyph);
+      glyph.style.color = def.color;
+      const txt = el("div");
+      txt.append(el("strong", "", `${def.name} ×${itemCount(state, bagSelected)}`), el("div", "muted", def.desc));
+      row.append(glyph, txt);
+      detail.append(row);
+      return;
+    }
+    const empty = (Object.keys(ITEMS) as ItemId[]).every((k) => itemCount(state, k) <= 0);
+    detail.append(el("p", "muted bag-detail-hint", empty ? "Votre sac est vide." : "Touchez une case pour voir le détail de l'objet."));
+  }
+
+  /** Selection du Sac : une seule case mise en evidence a la fois, le detail suit la selection. */
+  function selectBagSlot(key: ItemId): void {
+    bagSelected = key;
+    for (const slot of panelBody.querySelectorAll<HTMLElement>(".bag-slot[data-item]")) {
+      const on = slot.dataset.item === key;
+      slot.classList.toggle("is-selected", on);
+      slot.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+    const detail = document.getElementById("bag-detail");
+    const state = handlers.getState();
+    if (detail && state) fillBagDetail(detail, state);
+  }
+
   function rerenderPanel(): void {
     if (!panelKind) return;
     const state = handlers.getState();
     if (!state) return;
     panelBody.replaceChildren(panelRenderers[panelKind](state));
+    // Le panneau Sac porte le portrait du personnage : le dessiner une fois le DOM en place.
+    if (panelKind === "bag") {
+      const host = panelBody.querySelector<HTMLElement>("#bag-portrait");
+      if (host) handlers.attachBagPortrait(host);
+    }
   }
 
   function openPanel(kind: PanelKind): void {
     if (welcomeVisible) return;
     panelKind = kind;
     resetArmed = false;
+    // Le Sac s'ouvre sans selection : la zone sous la grille reste vide avant le premier clic.
+    if (kind === "bag") bagSelected = null;
+    panelLayer.dataset.kind = kind;
     const titles: Record<PanelKind, string> = {
       journal: "Journal de quêtes",
       bag: "Sac",
@@ -1106,14 +1166,17 @@ export function createUI(): UI {
       animalerie: "Animalerie de Tamako",
     };
     panelTitle.textContent = titles[kind];
-    rerenderPanel();
+    // Rendre la couche visible avant le rendu : au premier affichage du Sac, le portrait
+    // du personnage est alors dessine a sa vraie taille (la couche masquee a une taille nulle).
     panelLayer.classList.remove("hidden");
+    rerenderPanel();
     panelBody.scrollTop = 0;
   }
 
   function closePanel(): void {
     panelKind = null;
     resetArmed = false;
+    delete panelLayer.dataset.kind;
     panelLayer.classList.add("hidden");
   }
 

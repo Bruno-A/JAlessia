@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
+import { MASK_SIZE_X, MASK_SIZE_Z, MASK_X0, MASK_Z0 } from "../../simulation/exploration";
 
 /**
  * Rendu « encre et pastel » :
@@ -22,6 +23,22 @@ export interface EngravingShared {
   uTime: { value: number };
   uPixelRatio: { value: number };
   uOutline: { value: number };
+  /** Masque d'exploration (R = explore, G = connu) ; lu seulement quand uReveal vaut 1. */
+  uMask: { value: THREE.Texture };
+  /** Rectangle monde du masque : x0, z0, largeur, hauteur. */
+  uMaskRect: { value: THREE.Vector4 };
+  /** 1 pendant le rendu de la scene de jeu, 0 pour l'apercu de creation et le portrait du Sac. */
+  uReveal: { value: number };
+}
+
+/** Texture 1x1 de repli (entierement exploree) : evite une texture nulle hors du jeu. */
+function createDummyMask(): THREE.DataTexture {
+  const tex = new THREE.DataTexture(new Uint8Array([255, 0]), 1, 1, THREE.RGFormat, THREE.UnsignedByteType);
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 export const engravingShared: EngravingShared = {
@@ -32,7 +49,82 @@ export const engravingShared: EngravingShared = {
   uTime: { value: 0 },
   uPixelRatio: { value: 1 },
   uOutline: { value: 1 },
+  uMask: { value: createDummyMask() },
+  uMaskRect: { value: new THREE.Vector4(MASK_X0, MASK_Z0, MASK_SIZE_X, MASK_SIZE_Z) },
+  uReveal: { value: 0 },
 };
+
+// --- Brume de papier (portee de vue et memoire de l'exploration) ----------------------
+// Fragment commun aux surfaces gravees et a leurs contours : melange la couleur vers une
+// brume de papier (lavis clair, hachures de carte) selon le masque d'exploration.
+const REVEAL_UNIFORMS = /* glsl */ `
+uniform sampler2D uMask;
+uniform vec4 uMaskRect;
+uniform float uReveal;
+`;
+
+const HASH_GLSL = /* glsl */ `
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float noise2(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+`;
+
+const FOG_GLSL = /* glsl */ `
+// Applique la brume de papier : 0 = terrain explore (inchange), 0.38 = zone connue
+// mais non visitee (voile leger + hachures de carte), 1 = terrain jamais vu (masque).
+vec3 fogPaper(vec3 col, vec2 xz) {
+  if (uReveal < 0.5) return col;
+  vec2 uv = (xz - uMaskRect.xy) / uMaskRect.zw;
+  float inb = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
+  vec2 m = texture2D(uMask, clamp(uv, 0.0, 1.0)).rg * inb;
+  float explored = m.r;
+  float known = m.g;
+  float clarity = max(explored, known * 0.60);
+  if (clarity > 0.999) return col;
+  float fog = 1.0 - clarity;
+
+  // Brume de papier : nappes nuageuses lilas tres claires, comme un lavis.
+  float n1 = noise2(xz * 0.09 + vec2(3.1, 7.4));
+  float n2 = noise2(xz * 0.28 + vec2(9.2, 2.3));
+  float n3 = noise2(xz * 0.7 + vec2(1.7, 5.9));
+  float n = n1 * 0.58 + n2 * 0.3 + n3 * 0.12;
+  vec3 mistLight = mix(uPaper, vec3(0.97, 0.96, 1.0), 0.70);
+  vec3 mistShade = mix(uPaper, vec3(0.54, 0.54, 0.84), 0.55);
+  vec3 mist = mix(mistShade, mistLight, smoothstep(0.22, 0.74, n));
+  // Hachures de carte dans la brume dense.
+  float fogLine = 1.0 - smoothstep(0.035, 0.09, abs(fract((xz.x + xz.y) * 0.55) - 0.5));
+  mist = mix(mist, uInk, fogLine * 0.09 * smoothstep(0.35, 0.75, fog));
+
+  vec3 outCol = mix(col, mist, fog);
+
+  // Zones connues non visitees : terrain lisible sous un voile clair + hachures de carte.
+  float knownOnly = clamp(known * (1.0 - explored), 0.0, 1.0);
+  float kLine = 1.0 - smoothstep(0.045, 0.1, abs(fract((xz.x - xz.y) * 0.62) - 0.5));
+  outCol = mix(outCol, mix(uPaper, vec3(0.74, 0.77, 0.93), 0.5), knownOnly * 0.25);
+  outCol = mix(outCol, uInk, kLine * knownOnly * 0.12);
+
+  // Frontieres a l'encre : trait fin autour de l'explore, pointilles autour du connu.
+  float edgeE = 1.0 - smoothstep(0.0, 0.075, abs(explored - 0.5));
+  float edgeK = (1.0 - smoothstep(0.0, 0.075, abs(known - 0.5))) * (1.0 - smoothstep(0.2, 0.45, explored));
+  float dash = step(0.42, fract((xz.x + xz.y) * 0.55));
+  float ink = edgeE * (0.55 + 0.35 * n2) + edgeK * dash * 0.8;
+  outCol = mix(outCol, uInk, clamp(ink, 0.0, 0.85) * 0.55);
+  return outCol;
+}
+`;
 
 const SURFACE_VERTEX = /* glsl */ `
 attribute vec3 aTint;
@@ -78,6 +170,7 @@ uniform float uSeed;
 uniform float uHatch;
 uniform float uGroundHatch;
 uniform float uPixelRatio;
+${REVEAL_UNIFORMS}
 
 // Hachures pastel : ecart entre traits en px CSS, largeur relative du trait.
 const float HATCH_SPACING = 10.0;
@@ -91,28 +184,14 @@ varying vec3 vTint;
 varying float vTone;
 varying float vSeed;
 
-float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
-}
-
-float noise2(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  float a = hash21(i);
-  float b = hash21(i + vec2(1.0, 0.0));
-  float c = hash21(i + vec2(0.0, 1.0));
-  float d = hash21(i + vec2(1.0, 1.0));
-  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
+${HASH_GLSL}
 
 // Trait fin antialiase : 1 au centre du trait, 0 entre deux traits.
 float hatchStroke(float coord, float halfWidth, float aa) {
   float d = abs(fract(coord + 0.5) - 0.5);
   return 1.0 - smoothstep(halfWidth - aa, halfWidth + aa, d);
 }
+${FOG_GLSL}
 
 void main() {
   vec3 n = normalize(vNormalW);
@@ -191,6 +270,9 @@ void main() {
   // Mode « lumiere » : lanterne / flamme, lueur chaude pastel.
   col = mix(col, vec3(1.0, 0.92, 0.66), clamp(uEmissive, 0.0, 1.0));
 
+  // Portee de vue : brume de papier sur le terrain jamais vu, voile leger sur le connu.
+  col = fogPaper(col, vWorldPos.xz);
+
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
 }
@@ -198,16 +280,26 @@ void main() {
 
 const OUTLINE_VERTEX = /* glsl */ `
 uniform float uThickness;
+varying vec3 vWorldPos;
 void main() {
   vec3 p = position + normalize(normal) * uThickness;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+  vec4 wp = modelMatrix * vec4(p, 1.0);
+  vWorldPos = wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `;
 
 const OUTLINE_FRAGMENT = /* glsl */ `
 uniform vec3 uInk;
+uniform vec3 uPaper;
+${REVEAL_UNIFORMS}
+varying vec3 vWorldPos;
+${HASH_GLSL}
+${FOG_GLSL}
 void main() {
-  gl_FragColor = vec4(uInk * 0.35, 1.0);
+  // Les contours a l'encre disparaissent sous la meme brume de papier que les surfaces.
+  vec3 c = fogPaper(uInk * 0.35, vWorldPos.xz);
+  gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
 }
 `;
@@ -264,7 +356,11 @@ export function getOutlineMaterial(thickness: number): THREE.ShaderMaterial {
     mat = new THREE.ShaderMaterial({
       uniforms: {
         uInk: engravingShared.uInk,
+        uPaper: engravingShared.uPaper,
         uOutline: engravingShared.uOutline,
+        uMask: engravingShared.uMask,
+        uMaskRect: engravingShared.uMaskRect,
+        uReveal: engravingShared.uReveal,
         uThickness: { value: thickness },
       },
       vertexShader: OUTLINE_VERTEX,

@@ -7,6 +7,7 @@ import {
   FUR_ROUX, FUR_ARGENTE, FUR_AMBRE, FUR_NUIT, ROBE_CORAIL, ROBE_INDIGO, ROBE_PRUNE, ROBE_MOUSSE, SASH_GOLD,
   SASH_CREAM, SASH_ROSE, ROBE_TEAL, HIBOU_OCRE, HIBOU_NEIGE, HIBOU_NUIT, ITEM_BAIE, ITEM_HERBE, INK,
 } from "../palette";
+import { createExploredGrid, encodeExplored, exploredGridFrom } from "./exploration";
 
 export type ItemId = "baie" | "herbe";
 
@@ -323,6 +324,8 @@ export interface GameState {
   familiars: Familiar[];
   bellOwned: boolean;
   bellEquipped: boolean;
+  /** Terrain deja explore, une case par caractere ('0'/'1'), voir exploration.ts. */
+  explored: string;
   playtime: number;
   started: boolean;
 }
@@ -340,6 +343,7 @@ export function createInitialState(character: CharacterInfo, playerPos = { x: 0,
     familiars: [],
     bellOwned: false,
     bellEquipped: false,
+    explored: encodeExplored(createExploredGrid(playerPos.x, playerPos.z)),
     playtime: 0,
     started: true,
   };
@@ -702,6 +706,8 @@ export function normalizeState(raw: GameState): GameState {
   merged.kobans = typeof merged.kobans === "number" ? merged.kobans : START_KOBANS;
   merged.bellOwned = Boolean(raw.bellOwned);
   merged.bellEquipped = Boolean(raw.bellEquipped);
+  // Ancienne sauvegarde (sans memoire d'exploration) : le terrain autour du personnage est considere comme explore.
+  merged.explored = encodeExplored(exploredGridFrom(raw.explored, merged.player.x, merged.player.z));
   return merged;
 }
 

@@ -6,6 +6,7 @@ import {
   type GameState,
   type QuestId,
 } from "./state";
+import { REVEAL_ZONES, type RevealZoneId } from "./exploration";
 
 /** Dialogues des habitants de Vicus Kitsune (arbre simple, actions interpretrees par le controleur). */
 
@@ -14,6 +15,7 @@ export type DialogAction =
   | { type: "turnin"; quest: QuestId }
   | { type: "open_shop" }
   | { type: "open_animalerie" }
+  | { type: "reveal"; zone: RevealZoneId }
   | { type: "close" };
 
 export interface DialogOption {
@@ -34,13 +36,34 @@ const closeOption = (label = "Fermer"): DialogOption => ({ label, action: { type
 export function buildDialog(npcId: string, state: GameState): DialogNode {
   const node = (text: string, options: DialogOption[], speaker = npcId): DialogNode => ({ speakerId: speaker, text, options });
 
+  /** Replique qui revele une zone connue (sans y etre alle) : marquee sur la vue du joueur. */
+  const revealOption = (zone: RevealZoneId, label: string, text: string): DialogOption => {
+    const def = REVEAL_ZONES[zone];
+    const already = Boolean(state.flags[def.flag]);
+    return {
+      label,
+      action: already ? undefined : { type: "reveal", zone },
+      next: node(text, [closeOption("Merci")]),
+    };
+  };
+
   switch (npcId) {
     case "sayuri": {
       const q1 = state.quests.q1;
       const q3 = state.quests.q3;
       const q4 = state.quests.q4;
+      const sanctuaireConnu = Boolean(state.flags.reveal_sanctuaire);
+      const woods = revealOption(
+        "sanctuaire",
+        "Le Bois du Grand Renard ?",
+        sanctuaireConnu
+          ? "Le sanctuaire du Grand Renard se dresse au fond du bois, tout droit après le pont. Tu l'as déjà sur ta vue."
+          : "De l'autre côté du pont, tout au fond du bois, se dresse le sanctuaire du Grand Renard. Je t'ai marqué l'endroit sur ta vue.",
+      );
+      const withWoods = (n: DialogNode): DialogNode => ({ ...n, options: [...n.options, woods] });
+      const say = (text: string, options: DialogOption[]): DialogNode => withWoods(node(text, options));
       if (q1 === "available") {
-        return node(
+        return say(
           "Sois le bienvenu à Vicus Kitsune, jeune kitsune. Depuis la grande tempête, les trois lanternes du village se sont éteintes et les esprits s'inquiètent. Accepteras-tu de les rallumer ?",
           [
             { label: "J'accepte : « Les lanternes éteintes »", primary: true, action: { type: "accept", quest: "q1" } },
@@ -49,13 +72,13 @@ export function buildDialog(npcId: string, state: GameState): DialogNode {
         );
       }
       if (q1 === "active") {
-        return node(
+        return say(
           "Les lanternes éteintes sont près de la pagode, du petit sanctuaire de la place et de la maison de Hana. Approche-toi de l'une d'elles et lance ton Feu-follet (touche F ou bouton Feu-follet).",
           [closeOption("J'y vais")],
         );
       }
       if (q1 === "ready") {
-        return node(
+        return say(
           "Oh ! Le village brille de nouveau… Tu as le feu de ta lignée, jeune kitsune.",
           [
             {
@@ -72,7 +95,7 @@ export function buildDialog(npcId: string, state: GameState): DialogNode {
       }
       // q1 est terminée
       if (q4 === "available") {
-        return node(
+        return say(
           "Le sanctuaire du Grand Renard, de l'autre côté du pont, garde trois braseros éteints depuis des années. Avec un familier à tes côtés, tu pourrais les éveiller. Le feras-tu ?",
           [
             { label: "J'accepte : « L'éveil du sanctuaire »", primary: true, action: { type: "accept", quest: "q4" } },
@@ -81,13 +104,13 @@ export function buildDialog(npcId: string, state: GameState): DialogNode {
         );
       }
       if (q4 === "active") {
-        return node(
+        return say(
           "Traverse le pont et entre dans le sanctuaire. Quand tu es près d'un brasero, appelle ton familier (touche R ou bouton Familier) : son feu-follet l'éveillera.",
           [closeOption("J'y vais")],
         );
       }
       if (q4 === "ready") {
-        return node(
+        return say(
           "Le sanctuaire chante ! Tu as éveillé le Bois du Grand Renard et ramené la lumière sur Vicus Kitsune.",
           [
             {
@@ -103,12 +126,12 @@ export function buildDialog(npcId: string, state: GameState): DialogNode {
         );
       }
       if (q3 !== "done") {
-        return node(
+        return say(
           "Les lanternes brillent, le village revit. Si tu veux aider davantage, Tamako cherche quelqu'un pour un petit renardeau craintif.",
           [closeOption()],
         );
       }
-      return node("Le village est en paix grâce à toi, jeune kitsune. Reviens quand tu veux !", [closeOption()]);
+      return say("Le village est en paix grâce à toi, jeune kitsune. Reviens quand tu veux !", [closeOption()]);
     }
 
     case "hana": {
@@ -144,16 +167,24 @@ export function buildDialog(npcId: string, state: GameState): DialogNode {
     case "kenta": {
       const q2Active = state.quests.q2 === "active";
       const q3Active = state.quests.q3 === "active";
+      const bosquetConnu = Boolean(state.flags.reveal_bosquet);
       const hint = q3Active
         ? "On dit qu'un renardeau timide se cache près du grand terrier, au fond du bois. Les baies de renard le font craquer, crois-moi !"
         : q2Active
           ? "Si tu cherches les herbes-lune, elles poussent près des bambous, de l'autre côté du pont."
           : "On dit qu'un renardeau timide se cache dans la clairière, au fond du bois. Une bonne réserve de baies ne sera pas de trop.";
+      const bosquetLine = bosquetConnu
+        ? " Tu as déjà le bosquet de bambous sur ta vue."
+        : " Tiens, j'ai marqué le bosquet de bambous sur ta vue : au nord-est, juste après le pont.";
       return node(
         "Bienvenue à mon étal ! J'ai des baies sucrées pour amadouer les familiers, et un collier à grelot qui rend leur pouvoir plus vif.",
         [
           { label: "Voir la boutique", primary: true, action: { type: "open_shop" } },
-          { label: "Une rumeur ?", next: node(hint, [closeOption("Merci Kenta")]) },
+          {
+            label: "Une rumeur ?",
+            action: bosquetConnu ? undefined : { type: "reveal", zone: "bosquet" },
+            next: node(hint + bosquetLine, [closeOption("Merci Kenta")]),
+          },
           closeOption("Partir"),
         ],
       );

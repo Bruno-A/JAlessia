@@ -1,12 +1,22 @@
 /**
  * Entrees unifiees clavier / souris / tactile.
- * Un seul jeu d'evenements pointeur : tap court = clic/touche, deux doigts = pincement (zoom).
+ * Un seul jeu d'evenements pointeur :
+ *  - appui court sans deplacement = clic/touche (onTap) ;
+ *  - appui maintenu puis deplacement = glisse du fond (onPanStart / onPanMove / onPanEnd) ;
+ *  - deux doigts = pincement (zoom).
+ * Un geste qui a glisse le fond ne declenche jamais de clic/touche.
  */
 
 export interface PointerCallbacks {
   onTap(x: number, y: number): void;
   onPinch(scaleFactor: number): void;
   onWheel(deltaY: number): void;
+  /** Debut d'un glisse du fond (le pointeur vient de depasser le seuil de deplacement). */
+  onPanStart?(): void;
+  /** Deplacement du pointeur depuis le dernier evenement, en pixels ecran. */
+  onPanMove?(dx: number, dy: number): void;
+  /** Fin du glisse (relachement, annulation, ou passage a deux doigts). */
+  onPanEnd?(): void;
 }
 
 export interface Controls {
@@ -19,10 +29,13 @@ export interface Controls {
   destroy(): void;
 }
 
+/** Deplacement (px) au-dela duquel l'appui devient un glisse du fond. Meme seuil que le tap. */
+const DRAG_THRESHOLD = 14;
+
 export function attachControls(target: HTMLElement, callbacks: PointerCallbacks): Controls {
   const down = new Set<string>();
   const pressed = new Set<string>();
-  const pointers = new Map<number, { x: number; y: number; startX: number; startY: number; startTime: number }>();
+  const pointers = new Map<number, { x: number; y: number; startX: number; startY: number; startTime: number; panning: boolean }>();
   let pinchDistance = 0;
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -40,6 +53,10 @@ export function attachControls(target: HTMLElement, callbacks: PointerCallbacks)
   const onBlur = () => {
     down.clear();
     pressed.clear();
+    for (const p of pointers.values()) {
+      if (p.panning) callbacks.onPanEnd?.();
+      p.panning = false;
+    }
   };
 
   const onPointerDown = (event: PointerEvent) => {
@@ -51,8 +68,16 @@ export function attachControls(target: HTMLElement, callbacks: PointerCallbacks)
       startX: event.clientX,
       startY: event.clientY,
       startTime: performance.now(),
+      panning: false,
     });
     if (pointers.size === 2) {
+      // Un second doigt commence un pincement : le glisse eventuel s'arrete (la vue revient sur le personnage).
+      for (const p of pointers.values()) {
+        if (p.panning) {
+          p.panning = false;
+          callbacks.onPanEnd?.();
+        }
+      }
       const [a, b] = [...pointers.values()];
       pinchDistance = Math.hypot(a.x - b.x, a.y - b.y);
     }
@@ -61,6 +86,8 @@ export function attachControls(target: HTMLElement, callbacks: PointerCallbacks)
   const onPointerMove = (event: PointerEvent) => {
     const p = pointers.get(event.pointerId);
     if (!p) return;
+    const prevX = p.x;
+    const prevY = p.y;
     p.x = event.clientX;
     p.y = event.clientY;
     if (pointers.size === 2) {
@@ -70,7 +97,24 @@ export function attachControls(target: HTMLElement, callbacks: PointerCallbacks)
         callbacks.onPinch(pinchDistance / dist);
       }
       pinchDistance = dist;
+      return;
     }
+    if (pointers.size !== 1) return;
+    if (!p.panning) {
+      const movedX = event.clientX - p.startX;
+      const movedY = event.clientY - p.startY;
+      if (Math.hypot(movedX, movedY) < DRAG_THRESHOLD) return;
+      p.panning = true;
+      callbacks.onPanStart?.();
+      // Le geste demarre avec le deplacement deja parcouru : le fond reste sous le doigt.
+      callbacks.onPanMove?.(movedX, movedY);
+      return;
+    }
+    const dx = event.clientX - prevX;
+    const dy = event.clientY - prevY;
+    if (dx === 0 && dy === 0) return;
+    if (event.cancelable) event.preventDefault();
+    callbacks.onPanMove?.(dx, dy);
   };
 
   const endPointer = (event: PointerEvent, cancelled: boolean) => {
@@ -78,10 +122,15 @@ export function attachControls(target: HTMLElement, callbacks: PointerCallbacks)
     if (!p) return;
     pointers.delete(event.pointerId);
     if (pointers.size < 2) pinchDistance = 0;
+    if (p.panning) {
+      p.panning = false;
+      callbacks.onPanEnd?.();
+      return;
+    }
     if (cancelled) return;
     const moved = Math.hypot(p.x - p.startX, p.y - p.startY);
     const elapsed = performance.now() - p.startTime;
-    if (pointers.size === 0 && moved < 14 && elapsed < 650) {
+    if (pointers.size === 0 && moved < DRAG_THRESHOLD && elapsed < 650) {
       callbacks.onTap(p.x, p.y);
     }
   };
@@ -93,6 +142,7 @@ export function attachControls(target: HTMLElement, callbacks: PointerCallbacks)
     callbacks.onWheel(event.deltaY);
   };
   const preventContext = (event: Event) => event.preventDefault();
+  const preventSelection = (event: Event) => event.preventDefault();
 
   target.addEventListener("pointerdown", onPointerDown);
   target.addEventListener("pointermove", onPointerMove);
@@ -100,6 +150,7 @@ export function attachControls(target: HTMLElement, callbacks: PointerCallbacks)
   target.addEventListener("pointercancel", onPointerCancel);
   target.addEventListener("wheel", onWheel, { passive: false });
   target.addEventListener("contextmenu", preventContext);
+  target.addEventListener("selectstart", preventSelection);
   window.addEventListener("keydown", onKeyDown);
   window.addEventListener("keyup", onKeyUp);
   window.addEventListener("blur", onBlur);
@@ -123,6 +174,7 @@ export function attachControls(target: HTMLElement, callbacks: PointerCallbacks)
       target.removeEventListener("pointercancel", onPointerCancel);
       target.removeEventListener("wheel", onWheel);
       target.removeEventListener("contextmenu", preventContext);
+      target.removeEventListener("selectstart", preventSelection);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);

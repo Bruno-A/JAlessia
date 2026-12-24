@@ -4,7 +4,7 @@ import {
   STONE, STONE_DARK, INK, LANTERN_GLOW, BRAZIER_METAL, BRAZIER_BOWL, BRAZIER_RIM, EMBERS,
   FLAME_OUTER, FLAME_INNER, HERB_STEM, HERB_LEAF, HERB_LEAF_LIGHT, HERB_FLOWER, HERB_CORE,
   BUSH_1, BUSH_2, BUSH_3, BUSH_TRUNK, BERRY, MARKER_QUEST, MARKER_TURNIN, MARKER_TARGET, MARKER_FAMILIAR, MARKER_BG,
-  GLOW_CORE, GLOW_MID, GLOW_EDGE, GLOW_OUT,
+  GLOW_CORE, GLOW_MID, GLOW_EDGE, GLOW_OUT, WOOD, WOOD_DARK, PAPER, TORII_RED,
 } from "../../palette";
 
 /**
@@ -296,4 +296,43 @@ export function buildBush(x: number, z: number): BushRig {
       if (count > berries.length) berries.forEach((berry) => (berry.visible = true));
     },
   };
+}
+
+// --- Parchemin du Grand Renard ---------------------------------------------------------
+
+export interface ScrollRig {
+  group: THREE.Group;
+}
+
+/**
+ * Vieux parchemin cloue sur un petit poteau de bois, pres du sanctuaire de la place :
+ * le lire revele le sanctuaire du Grand Renard sur la vue (zone connue sans y etre alle).
+ */
+export function buildScroll(x: number, z: number): ScrollRig {
+  const group = new THREE.Group();
+  group.position.set(x, 0, z);
+  group.name = "grand-fox-scroll";
+  const b = new EngravingBatch();
+  // Socle de pierre et poteau
+  b.add(new THREE.CylinderGeometry(0.17, 0.23, 0.14, 10), xform(0, 0.07, 0), STONE_DARK);
+  b.add(new THREE.CylinderGeometry(0.07, 0.095, 1.22, 8), xform(0, 0.72, 0), WOOD_DARK);
+  // Planche et parchemin legerement inclines vers le lecteur
+  const tilt = -0.3;
+  b.add(new THREE.BoxGeometry(0.8, 0.62, 0.055), xform(0, 1.44, 0.06, tilt, 0, 0), WOOD);
+  b.add(new THREE.BoxGeometry(0.66, 0.48, 0.03), xform(0, 1.44, 0.105, tilt, 0, 0), PAPER);
+  // Lignes d'encre et sceau vermillon du Grand Renard
+  const lines: [number, number][] = [
+    [0.125, 0.46],
+    [0.05, 0.52],
+    [-0.025, 0.42],
+    [-0.1, 0.34],
+  ];
+  for (const [dy, w] of lines) {
+    b.add(new THREE.BoxGeometry(w, 0.024, 0.012), xform(-(0.66 - w) * 0.45, 1.44 + dy, 0.128 + dy * 0.31, tilt, 0, 0), INK);
+  }
+  b.add(new THREE.BoxGeometry(0.1, 0.1, 0.02), xform(0.2, 1.335, 0.075, tilt, 0, 0), TORII_RED);
+  // Petit auvent de bois pour proteger le parchemin
+  b.add(new THREE.BoxGeometry(0.94, 0.07, 0.36), xform(0, 1.82, 0.07, 0.14, 0, 0), WOOD_DARK);
+  group.add(b.build({ paperAmount: 0.64, groundNoise: 0, lineStrength: 1, rim: 1, outlineThickness: 0.026 }));
+  return { group };
 }

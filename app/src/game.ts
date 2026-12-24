@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { createRenderer } from "./render/app/createRenderer";
 import { createLoop } from "./render/app/createLoop";
 import { createPreviewStage } from "./render/app/previewStage";
+import { createBagPortrait } from "./render/app/bagPortrait";
+import { createViewMask } from "./render/app/viewMask";
 import { engravingShared, PAPER_HEX } from "./render/engraving/engraving";
 import { buildStaticWorld } from "./render/world/buildWorld";
 import {
@@ -9,6 +11,7 @@ import {
   buildBush,
   buildHerb,
   buildQuestLantern,
+  buildScroll,
   createGlowSprite,
   createMarker,
   type BushRig,
@@ -22,6 +25,7 @@ import { createCameraRig } from "./input/cameraRig";
 import { attachControls } from "./input/controls";
 import { createUI, type UI } from "./ui/ui";
 import { buildDialog, npcHasQuestMarker, type DialogNode } from "./simulation/dialogs";
+import { REVEAL_ZONES, VIEW_RADIUS, encodeExplored, exploredGridFrom, type RevealZoneId } from "./simulation/exploration";
 import * as W from "./simulation/worldData";
 import {
   BRAZIERS_TOTAL,
@@ -144,6 +148,9 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
   // --- Monde statique ---
   const world = buildStaticWorld();
   scene.add(world.group);
+
+  // --- Portee de vue : masque d'exploration (texture partagee par les materiaux graves) ---
+  const viewMask = createViewMask();
 
   // --- Etat ---
   let state: GameState | null = null;
@@ -331,6 +338,21 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     act: () => offerBerry("hibou"),
   });
 
+  // --- Parchemin du Grand Renard (pres du petit sanctuaire de la place) ---
+  const PARCHMENT = { x: 1.35, z: 2.35 };
+  const parchmentRig = buildScroll(PARCHMENT.x, PARCHMENT.z);
+  scene.add(parchmentRig.group);
+  registerInteractable({
+    id: "parchment_grand_renard",
+    x: PARCHMENT.x,
+    z: PARCHMENT.z,
+    range: 2.5,
+    root: parchmentRig.group,
+    active: () => state !== null && mode === "playing",
+    label: () => (state?.flags.parchemin_lu ? "Relire le parchemin du Grand Renard" : "Lire le parchemin du Grand Renard"),
+    act: () => readParchment(),
+  });
+
   // --- Marqueur de destination ---
   const destMarker = createMarker();
   destMarker.sprite.visible = false;
@@ -344,11 +366,31 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
   const ndc = new THREE.Vector2();
   const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const tmpPoint = new THREE.Vector3();
+  let tapGestures = 0;
+  let panGestures = 0;
 
   const controls = attachControls(renderer.domElement, {
-    onTap: (x, y) => handleTap(x, y),
+    onTap: (x, y) => {
+      if (mode === "playing" && !ui.anyOverlayOpen()) tapGestures += 1;
+      handleTap(x, y);
+    },
     onPinch: (scale) => cameraRig.zoomBy(scale),
     onWheel: (deltaY) => cameraRig.zoomBy(deltaY > 0 ? 1.1 : 0.91),
+    // Glisser le fond : le personnage reste ou il est ; au relachement, la vue revient sur lui.
+    onPanStart: () => {
+      if (mode !== "playing" || !state || ui.anyOverlayOpen()) return;
+      panGestures += 1;
+      moveTarget = null;
+      pendingInteract = null;
+      destMarker.set(null);
+    },
+    onPanMove: (dx, dy) => {
+      if (mode !== "playing" || !state || ui.anyOverlayOpen()) return;
+      cameraRig.panByPixels(dx, dy);
+    },
+    onPanEnd: () => {
+      cameraRig.releasePan();
+    },
   });
 
   // --- Construction de l'avatar ---
@@ -374,6 +416,9 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     previewStage.setCharacter(previewRig.group);
     renderCreation();
   };
+
+  // --- Portrait du personnage dans l'ecran Sac (rendu a l'ouverture, sans boucle) ---
+  const bagPortrait = createBagPortrait(buildPlayerRig);
 
   // --- Utilitaires de monde ---
   const setLanternLit = (i: number, lit: boolean) => {
@@ -510,6 +555,44 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     saveWrites += 1;
     ui.saveStatusChanged();
     return true;
+  };
+
+  // --- Portee de vue : exploration et zones revelees ---
+  /** Vrai si (x, z) est a portee de vue du personnage (ce qui s'y trouve est affiche en direct). */
+  const isInView = (x: number, z: number): boolean => {
+    if (!state) return false;
+    const dx = x - state.player.x;
+    const dz = z - state.player.z;
+    return dx * dx + dz * dz <= VIEW_RADIUS * VIEW_RADIUS;
+  };
+
+  /** Revele une zone connue (parchemin, replique de PNJ) et la memorise dans la sauvegarde. */
+  const revealZone = (id: RevealZoneId): boolean => {
+    if (!state) return false;
+    const zone = REVEAL_ZONES[id];
+    if (state.flags[zone.flag]) return false;
+    state.flags[zone.flag] = 1;
+    viewMask.reveal(id);
+    return true;
+  };
+
+  const readParchment = () => {
+    if (!state) return;
+    if (!state.flags.parchemin_lu) {
+      state.flags.parchemin_lu = 1;
+      const revealed = revealZone("clairiere");
+      ui.banner(
+        "Parchemin du Grand Renard",
+        revealed
+          ? "Le croquis révèle la clairière du renardeau, au fond du bois, à gauche après le carrefour."
+          : "Ce croquis indique la clairière du renardeau, au fond du bois.",
+        5200,
+      );
+      refreshAll();
+      save();
+    } else {
+      ui.toast("Le croquis indique la clairière du renardeau, au fond du bois, à gauche après le carrefour.");
+    }
   };
 
   const notifyReadyQuests = (ready: QuestId[]) => {
@@ -775,10 +858,10 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(ndc, cameraRig.camera);
 
-    // 1. Objet interactif ?
+    // 1. Objet interactif ? (seulement ce qui est a portee de vue)
     const roots: THREE.Object3D[] = [];
     for (const it of interactables) {
-      if (it.active() && it.root) roots.push(it.root);
+      if (it.active() && it.root && isInView(it.x, it.z)) roots.push(it.root);
     }
     const hits = raycaster.intersectObjects(roots, true);
     for (const hit of hits) {
@@ -803,10 +886,20 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       }
     }
 
-    // 2. Deplacement au sol
+    // 2. Deplacement au sol (destination bornee a la portee de vue du personnage)
     raycaster.ray.intersectPlane(groundPlane, tmpPoint);
     if (!tmpPoint) return;
-    const spot = W.nearestWalkable(tmpPoint.x, tmpPoint.z, 0.36, 3.2);
+    let tx = tmpPoint.x;
+    let tz = tmpPoint.z;
+    const tapDx = tx - state.player.x;
+    const tapDz = tz - state.player.z;
+    const tapDist = Math.hypot(tapDx, tapDz);
+    const maxTap = VIEW_RADIUS - 1.5;
+    if (tapDist > maxTap) {
+      tx = state.player.x + (tapDx / tapDist) * maxTap;
+      tz = state.player.z + (tapDz / tapDist) * maxTap;
+    }
+    const spot = W.nearestWalkable(tx, tz, 0.36, 3.2);
     pendingInteract = null;
     if (!spot) {
       destMarker.set(null);
@@ -874,6 +967,16 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
           }
           break;
         }
+        case "reveal": {
+          if (revealZone(action.zone)) {
+            const zone = REVEAL_ZONES[action.zone];
+            const name = zone.name.charAt(0).toUpperCase() + zone.name.slice(1);
+            ui.banner("Zone révélée", `${name} sort de la brume.`, 4200);
+            refreshAll();
+            save();
+          }
+          break;
+        }
         case "open_shop":
         case "open_animalerie": {
           // Le panneau remplace le dialogue : on ferme proprement (sinon un dialogue
@@ -936,6 +1039,10 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     cameraRig.follow(state.player.x, W.groundHeight(state.player.x, state.player.z), state.player.z, immediate);
     applyWorldFromState();
     syncFamiliars();
+    // Memoire d'exploration : grille de la sauvegarde + zones deja revelees, puis disque du personnage.
+    viewMask.load(exploredGridFrom(state.explored, state.player.x, state.player.z), state.flags, state.player.x, state.player.z);
+    state.explored = encodeExplored(viewMask.exploredGrid());
+    updateViewVisibility();
     ui.hideCreation();
     ui.showHud(true);
     refreshAll();
@@ -949,7 +1056,7 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     // Message de bienvenue sans minuterie : reste jusqu'a validation explicite du bouton.
     ui.showWelcome(
       "Bienvenue à Vicus Kitsune",
-      "Touchez le sol pour marcher. L'Ancienne Sayuri vous attend près de la pagode.",
+      "Touchez le sol pour marcher ; maintenez et glissez pour regarder autour. L'Ancienne Sayuri vous attend près de la pagode.",
       "Commencer",
     );
   };
@@ -1184,6 +1291,31 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     void dt;
   };
 
+  /**
+   * Ce qui est hors de portee de vue n'est pas affiche en direct : PNJ, objets de quete,
+   * animaux sauvages et parchemin ne sont visibles que dans le rayon autour du personnage.
+   * Le terrain, lui, reste visible partout ou il a ete explore (masque du shader).
+   */
+  const updateViewVisibility = () => {
+    if (!state) return;
+    for (const npc of npcs) npc.rig.group.visible = isInView(npc.def.x, npc.def.z);
+    for (let i = 0; i < lanternRigs.length; i += 1) {
+      lanternRigs[i].group.visible = isInView(W.QUEST_LANTERNS[i].x, W.QUEST_LANTERNS[i].z);
+    }
+    for (let i = 0; i < herbRigs.length; i += 1) {
+      herbRigs[i].group.visible = isInView(W.HERB_SPOTS[i].x, W.HERB_SPOTS[i].z) && !state.flags[`herb_${i}`];
+    }
+    for (let i = 0; i < bushRigs.length; i += 1) {
+      bushRigs[i].group.visible = isInView(W.BERRY_BUSHES[i].x, W.BERRY_BUSHES[i].z);
+    }
+    for (let i = 0; i < brazierRigs.length; i += 1) {
+      brazierRigs[i].group.visible = isInView(W.BRAZIERS[i].x, W.BRAZIERS[i].z);
+    }
+    renardeauRig.group.visible = isInView(W.RENARDEAU_SPOT.x, W.RENARDEAU_SPOT.z) && !state.flags.renardeau_tamed;
+    hibouRig.group.visible = isInView(W.HIBOU_SPOT.x, W.HIBOU_SPOT.z) && !state.flags.hibou_tamed;
+    parchmentRig.group.visible = isInView(PARCHMENT.x, PARCHMENT.z);
+  };
+
   // La boucle d'animation ne tourne qu'en jeu : l'ecran de creation ne dessine
   // que sur changement (voir renderCreation) et ne consomme rien au repos.
   const update = (dt: number) => {
@@ -1206,12 +1338,18 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     }
     const moving = stepResult.moving;
 
+    // Memoire d'exploration : marque le disque vu autour du personnage quand il s'est deplace.
+    if (viewMask.explore(state.player.x, state.player.z)) {
+      state.explored = encodeExplored(viewMask.exploredGrid());
+    }
+
     if (playerRig) {
       const y = W.groundHeight(state.player.x, state.player.z);
       playerRig.group.position.set(state.player.x, y, state.player.z);
       playerRig.group.rotation.y = playerFacing;
       playerRig.update(dt, moving, 1);
     }
+    updateViewVisibility();
     for (const npc of npcs) npc.rig.update(dt, false);
     if (renardeauRig.group.visible) renardeauRig.update(dt, false);
     if (hibouRig.group.visible) hibouRig.update(dt, false);
@@ -1237,7 +1375,10 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       save();
     }
 
+    // La brume de portee de vue n'est active que pour la scene de jeu (pas l'apercu ni le portrait du Sac).
+    engravingShared.uReveal.value = 1;
     renderer.render(scene, cameraRig.camera);
+    engravingShared.uReveal.value = 0;
   };
 
   let stopLoop: (() => void) | null = null;
@@ -1349,6 +1490,7 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     engravingShared.uPixelRatio.value = renderer.getPixelRatio();
     cameraRig.setViewport(w, h);
     renderCreation();
+    bagPortrait.refresh();
   };
   window.addEventListener("resize", onResize);
   onResize();
@@ -1369,6 +1511,10 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     previewCharacter: (char) => setPreview(char),
     rotatePreview: (delta) => rotatePreview(delta),
     tiltPreview: (delta) => tiltPreview(delta),
+    attachBagPortrait: (host) => {
+      if (!state || mode !== "playing") return;
+      bagPortrait.mount(host, state.character);
+    },
     startGame: (char) => startNewGame(char),
     continueGame: () => continueSavedGame(),
     interact: () => doInteract(),
@@ -1469,6 +1615,8 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     saveWrites: () => saveWrites,
     saveInfo: () => ({ savedAt: lastSavedAt, kind: lastSaveKind }),
     previewRenders: () => previewRenders,
+    bagPortraitRenders: () => bagPortrait.renders(),
+    bagPortraitLook: () => bagPortrait.look(),
     previewYaw: () => previewStage.getYaw(),
     setPreviewYaw: (yaw: number) => {
       previewStage.setYaw(yaw);
@@ -1507,6 +1655,63 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     familiarAbility,
     cameraRig,
     ui,
+    // Vue : portee, deplacement du fond, masque d'exploration, visibilite des objets dynamiques.
+    view: {
+      radius: VIEW_RADIUS,
+      pan: () => {
+        const axes = cameraRig.panAxes();
+        const max = cameraRig.panLimit();
+        return {
+          x: cameraRig.panX(),
+          z: cameraRig.panZ(),
+          up: axes.up,
+          right: axes.right,
+          maxUp: max.up,
+          maxRight: max.right,
+          ratio: Math.hypot(axes.up / max.up, axes.right / max.right),
+          panning: cameraRig.panning(),
+        };
+      },
+      camera: () => ({
+        tx: cameraRig.targetX(),
+        tz: cameraRig.targetZ(),
+        dx: cameraRig.desiredX(),
+        dz: cameraRig.desiredZ(),
+        azimuth: cameraRig.azimuth(),
+        zoom: cameraRig.zoom(),
+      }),
+      gestures: () => ({ taps: tapGestures, pans: panGestures }),
+      exploredAt: (x: number, z: number) => viewMask.exploredAt(x, z),
+      knownAt: (x: number, z: number) => viewMask.knownAt(x, z),
+      maskUploads: () => viewMask.uploads(),
+      npcs: () =>
+        npcs.map((n) => ({
+          id: n.def.id,
+          x: n.def.x,
+          z: n.def.z,
+          visible: n.rig.group.visible,
+          dist: state ? Math.hypot(n.def.x - state.player.x, n.def.z - state.player.z) : null,
+        })),
+      objects: () => ({
+        parchment: parchmentRig.group.visible,
+        renardeau: renardeauRig.group.visible,
+        hibou: hibouRig.group.visible,
+        lanterns: lanternRigs.map((r) => r.group.visible),
+        herbs: herbRigs.map((r) => r.group.visible),
+        bushes: bushRigs.map((r) => r.group.visible),
+        braziers: brazierRigs.map((r) => r.group.visible),
+      }),
+      revealZone: (id: RevealZoneId) => revealZone(id),
+      readParchment: () => readParchment(),
+    },
+    groundAtScreen: (clientX: number, clientY: number) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(ndc, cameraRig.camera);
+      raycaster.ray.intersectPlane(groundPlane, tmpPoint);
+      return { x: tmpPoint.x, z: tmpPoint.z };
+    },
   };
 
   return { debug };
