@@ -1,0 +1,7 @@
+# Caisse en bois 0.72 x 0.72 x 0.72, posee sur z=0
+units("m")
+
+crate = box(0.72, 0.72, 0.72)
+  | move(0, 0, 0.36)
+  | bevel(all, 0.045)
+  | mat("crate_wood", color=(0.74, 0.55, 0.32), metallic=0.0, roughness=0.8)

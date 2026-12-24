@@ -1,0 +1,801 @@
+/**
+ * Etat de jeu du MVP (tranche verticale) : personnage, quetes, inventaire, familiers, sauvegarde.
+ * Aucun objet Three.js ni DOM ici.
+ */
+
+import {
+  FUR_ROUX, FUR_ARGENTE, FUR_AMBRE, FUR_NUIT, ROBE_CORAIL, ROBE_INDIGO, ROBE_PRUNE, ROBE_MOUSSE, SASH_GOLD,
+  SASH_CREAM, SASH_ROSE, ROBE_TEAL, HIBOU_OCRE, HIBOU_NEIGE, HIBOU_NUIT, ITEM_BAIE, ITEM_HERBE, INK,
+} from "../palette";
+
+export type ItemId = "baie" | "herbe";
+
+export interface ItemDef {
+  name: string;
+  desc: string;
+  color: string;
+  glyph: string;
+}
+
+export const ITEMS: Record<ItemId, ItemDef> = {
+  baie: { name: "Baie de renard", desc: "Une baie sucrée qui amadoue les familiers.", color: ITEM_BAIE, glyph: "●" },
+  herbe: { name: "Herbe-lune", desc: "Plante lunaire du Bois du Grand Renard.", color: ITEM_HERBE, glyph: "✿" },
+};
+
+export type QuestId = "q1" | "q2" | "q3" | "q4";
+export type QuestStatus = "locked" | "available" | "active" | "ready" | "done";
+
+export interface QuestDef {
+  id: QuestId;
+  title: string;
+  giver: string;
+  giverName: string;
+  summary: string;
+  rewards: { kobans: number; xp: number; items?: { id: ItemId; count: number }[] };
+}
+
+export const QUESTS: Record<QuestId, QuestDef> = {
+  q1: {
+    id: "q1",
+    title: "Les lanternes éteintes",
+    giver: "sayuri",
+    giverName: "Ancienne Sayuri",
+    summary: "Rallumer les trois lanternes du village avec le Feu-follet.",
+    rewards: { kobans: 25, xp: 40 },
+  },
+  q2: {
+    id: "q2",
+    title: "Le remède de Hana",
+    giver: "hana",
+    giverName: "Herboriste Hana",
+    summary: "Cueillir quatre herbes-lune dans le Bois du Grand Renard.",
+    rewards: { kobans: 20, xp: 30, items: [{ id: "baie", count: 2 }] },
+  },
+  q3: {
+    id: "q3",
+    title: "Le renardeau craintif",
+    giver: "tamako",
+    giverName: "Tamako",
+    summary: "Apprivoiser un renardeau des brumes avec des baies de renard.",
+    rewards: { kobans: 30, xp: 50 },
+  },
+  q4: {
+    id: "q4",
+    title: "L'éveil du sanctuaire",
+    giver: "sayuri",
+    giverName: "Ancienne Sayuri",
+    summary: "Éveiller les trois braseros du sanctuaire avec votre familier.",
+    rewards: { kobans: 60, xp: 120 },
+  },
+};
+
+export const QUEST_ORDER: QuestId[] = ["q1", "q2", "q3", "q4"];
+
+export interface Objective {
+  text: string;
+  current: number;
+  total: number;
+  done: boolean;
+  count?: boolean;
+}
+
+// --- Familiers ------------------------------------------------------------------------
+
+export type FamiliarSpecies = "renardeau" | "hibou";
+
+export interface PelageDef {
+  id: string;
+  name: string;
+  color: string;
+}
+
+export interface FamiliarSpeciesDef {
+  id: FamiliarSpecies;
+  name: string;
+  shortName: string;
+  desc: string;
+  pelages: PelageDef[];
+  food: ItemId;
+  foodNeeded: number;
+}
+
+export const FAMILIAR_SPECIES: Record<FamiliarSpecies, FamiliarSpeciesDef> = {
+  renardeau: {
+    id: "renardeau",
+    name: "Renardeau des brumes",
+    shortName: "Renardeau",
+    desc: "Un petit renard curieux au pelage doux. Son feu-follet éveille les braseros du sanctuaire.",
+    pelages: [
+      { id: "roux", name: "Roux", color: FUR_ROUX },
+      { id: "argente", name: "Argenté", color: FUR_ARGENTE },
+      { id: "nuit", name: "Nuit", color: FUR_NUIT },
+    ],
+    food: "baie",
+    foodNeeded: 3,
+  },
+  hibou: {
+    id: "hibou",
+    name: "Hibou-lanterne",
+    shortName: "Hibou",
+    desc: "Une chouette ronde qui veille sur le sanctuaire. Il suit son maître d'un vol silencieux.",
+    pelages: [
+      { id: "ocre", name: "Ocre", color: HIBOU_OCRE },
+      { id: "neige", name: "Neige", color: HIBOU_NEIGE },
+      { id: "nuit", name: "Nuit", color: HIBOU_NUIT },
+    ],
+    food: "baie",
+    foodNeeded: 2,
+  },
+};
+
+export interface Familiar {
+  uid: string;
+  species: FamiliarSpecies;
+  name: string;
+  pelage: number;
+  active: boolean;
+}
+
+export const MAX_ACTIVE_FAMILIARS = 5;
+export const FAMILIAR_SELL_PRICE = 12;
+export const SHOP_BAIE_PRICE = 6;
+export const SHOP_BELL_PRICE = 15;
+
+// --- Apparence et presets de creation --------------------------------------------------
+
+/** Couvre-chefs disponibles a la creation. */
+export type HatId = "none" | "bandeau" | "kasa" | "pointu" | "casque" | "couronne";
+/** Vetements disponibles a la creation. */
+export type OutfitId = "robe" | "haori" | "cape" | "armure" | "tunique";
+/** Silhouettes (formes de corps) disponibles a la creation. */
+export type BodyId = "svelte" | "standard" | "rond" | "grand";
+/** Variantes de queue du kitsune. */
+export type TailId = "simple" | "double" | "triple" | "panache";
+/** Variantes d'oreilles du kitsune. */
+export type EarsId = "droites" | "longues" | "tombantes" | "rondes";
+/** Accessoires coherents avec l'univers (village, sorcier, familiers, lanternes, bois, sanctuaire). */
+export type AccessoryId = "none" | "lanterne" | "grelot" | "baton" | "sac";
+
+export interface ChoiceDef<T extends string> {
+  id: T;
+  name: string;
+}
+
+export const HAT_CHOICES: ChoiceDef<HatId>[] = [
+  { id: "none", name: "Aucun" },
+  { id: "bandeau", name: "Bandeau" },
+  { id: "kasa", name: "Kasa" },
+  { id: "pointu", name: "Chapeau pointu" },
+  { id: "casque", name: "Casque" },
+  { id: "couronne", name: "Couronne" },
+];
+
+export const OUTFIT_CHOICES: ChoiceDef<OutfitId>[] = [
+  { id: "robe", name: "Robe" },
+  { id: "haori", name: "Haori" },
+  { id: "cape", name: "Cape" },
+  { id: "armure", name: "Armure" },
+  { id: "tunique", name: "Tunique" },
+];
+
+export const BODY_CHOICES: ChoiceDef<BodyId>[] = [
+  { id: "svelte", name: "Svelte" },
+  { id: "standard", name: "Standard" },
+  { id: "rond", name: "Rond" },
+  { id: "grand", name: "Grand" },
+];
+
+export const TAIL_CHOICES: ChoiceDef<TailId>[] = [
+  { id: "simple", name: "Simple" },
+  { id: "double", name: "Double" },
+  { id: "triple", name: "Triple" },
+  { id: "panache", name: "Panache" },
+];
+
+export const EARS_CHOICES: ChoiceDef<EarsId>[] = [
+  { id: "droites", name: "Droites" },
+  { id: "longues", name: "Longues" },
+  { id: "tombantes", name: "Tombantes" },
+  { id: "rondes", name: "Rondes" },
+];
+
+export const ACCESSORY_CHOICES: ChoiceDef<AccessoryId>[] = [
+  { id: "none", name: "Aucun" },
+  { id: "lanterne", name: "Lanterne à la ceinture" },
+  { id: "grelot", name: "Collier à grelot" },
+  { id: "baton", name: "Bâton de feu-follet" },
+  { id: "sac", name: "Sac de cueillette" },
+];
+
+/** Quatre couleurs par defaut pour la ceinture et le col ; le selecteur libre (HSL) permet toutes les autres. */
+export const SASH_CHOICES = [
+  { name: "Or", color: SASH_GOLD },
+  { name: "Crème", color: SASH_CREAM },
+  { name: "Rose", color: SASH_ROSE },
+  { name: "Sarcelle", color: ROBE_TEAL },
+];
+
+/** Quatre couleurs d'yeux proposees par defaut ; le selecteur libre (HSL) permet toutes les autres. */
+export const EYE_CHOICES = [
+  { id: "encre", name: "Encre", color: INK },
+  { id: "ambre", name: "Ambre", color: "#d99a3d" },
+  { id: "emeraude", name: "Émeraude", color: "#3fa37a" },
+  { id: "azur", name: "Azur", color: "#4a86d8" },
+];
+
+export const DEFAULT_EYE = INK;
+
+/** Apparence par defaut d'un personnage (reprend le look historique du joueur). */
+export const DEFAULT_APPEARANCE: {
+  eye: string;
+  hat: HatId;
+  outfit: OutfitId;
+  accessory: AccessoryId;
+  body: BodyId;
+  tail: TailId;
+  ears: EarsId;
+} = {
+  eye: DEFAULT_EYE,
+  hat: "bandeau",
+  outfit: "robe",
+  accessory: "none",
+  body: "standard",
+  tail: "simple",
+  ears: "droites",
+};
+
+export interface OutfitLook {
+  fur: string;
+  robe: string;
+  sash: string;
+  eye: string;
+  hat: HatId;
+  outfit: OutfitId;
+  accessory: AccessoryId;
+  body: BodyId;
+  tail: TailId;
+  ears: EarsId;
+}
+
+export interface PresetDef extends OutfitLook {
+  id: string;
+  name: string;
+  title: string;
+  desc: string;
+}
+
+export const PRESETS: PresetDef[] = [
+  {
+    id: "akira", name: "Akira", title: "l'intrépide", desc: "Pelage roux, robe vermillon.",
+    fur: FUR_ROUX, robe: ROBE_CORAIL, sash: SASH_GOLD,
+    eye: INK, hat: "bandeau", outfit: "robe", accessory: "none", body: "standard", tail: "simple", ears: "droites",
+  },
+  {
+    id: "kohaku", name: "Kohaku", title: "le rêveur", desc: "Pelage ambré, robe indigo.",
+    fur: FUR_AMBRE, robe: ROBE_INDIGO, sash: SASH_GOLD,
+    eye: "#4a86d8", hat: "kasa", outfit: "haori", accessory: "sac", body: "svelte", tail: "double", ears: "longues",
+  },
+  {
+    id: "yuki", name: "Yuki", title: "la malicieuse", desc: "Pelage argenté, robe prune.",
+    fur: FUR_ARGENTE, robe: ROBE_PRUNE, sash: SASH_GOLD,
+    eye: "#d99a3d", hat: "couronne", outfit: "cape", accessory: "grelot", body: "grand", tail: "panache", ears: "tombantes",
+  },
+];
+
+export const FUR_CHOICES = [
+  { name: "Roux", color: FUR_ROUX },
+  { name: "Argenté", color: FUR_ARGENTE },
+  { name: "Ambré", color: FUR_AMBRE },
+  { name: "Nuit", color: FUR_NUIT },
+];
+
+export const ROBE_CHOICES = [
+  { name: "Vermillon", color: ROBE_CORAIL },
+  { name: "Indigo", color: ROBE_INDIGO },
+  { name: "Prune", color: ROBE_PRUNE },
+  { name: "Mousse", color: ROBE_MOUSSE },
+];
+
+export const START_KOBANS = 12;
+export const START_BAIES = 1;
+export const BUSH_BERRIES = 2;
+export const HERBS_NEEDED = 4;
+export const LANTERNS_TOTAL = 3;
+export const BRAZIERS_TOTAL = 3;
+export const SELL_FAMILIAR_PRICE = FAMILIAR_SELL_PRICE;
+
+// --- Etat -------------------------------------------------------------------------------
+
+export interface CharacterInfo extends OutfitLook {
+  name: string;
+  preset: string;
+}
+
+export interface GameState {
+  character: CharacterInfo;
+  player: { x: number; z: number; facing: number };
+  kobans: number;
+  xp: number;
+  level: number;
+  inventory: Partial<Record<ItemId, number>>;
+  quests: Record<QuestId, QuestStatus>;
+  flags: Record<string, number>;
+  familiars: Familiar[];
+  bellOwned: boolean;
+  bellEquipped: boolean;
+  playtime: number;
+  started: boolean;
+}
+
+export function createInitialState(character: CharacterInfo, playerPos = { x: 0, z: 6.5, facing: Math.PI }): GameState {
+  const state: GameState = {
+    character,
+    player: { ...playerPos },
+    kobans: START_KOBANS,
+    xp: 0,
+    level: 1,
+    inventory: { baie: START_BAIES },
+    quests: { q1: "available", q2: "available", q3: "locked", q4: "locked" },
+    flags: {},
+    familiars: [],
+    bellOwned: false,
+    bellEquipped: false,
+    playtime: 0,
+    started: true,
+  };
+  for (let i = 0; i < 3; i += 1) state.flags[`lantern_${i}`] = 0;
+  for (let i = 0; i < 5; i += 1) state.flags[`herb_${i}`] = 0;
+  for (let i = 0; i < 4; i += 1) state.flags[`bush_${i}`] = BUSH_BERRIES;
+  for (let i = 0; i < 3; i += 1) state.flags[`brazier_${i}`] = 0;
+  state.flags.baies_renardeau = 0;
+  state.flags.baies_hibou = 0;
+  return state;
+}
+
+// --- Niveaux ------------------------------------------------------------------------------
+
+export const XP_THRESHOLDS = [0, 50, 130, 260, 450];
+
+export function levelForXp(xp: number): number {
+  let lvl = 1;
+  for (let i = 0; i < XP_THRESHOLDS.length; i += 1) {
+    if (xp >= XP_THRESHOLDS[i]) lvl = i + 1;
+  }
+  return lvl;
+}
+
+export function xpProgress(xp: number): { level: number; current: number; needed: number; ratio: number } {
+  const level = levelForXp(xp);
+  const base = XP_THRESHOLDS[level - 1] ?? 0;
+  const next = XP_THRESHOLDS[level];
+  if (next === undefined) return { level, current: xp - base, needed: 0, ratio: 1 };
+  const span = next - base;
+  return { level, current: xp - base, needed: span, ratio: Math.min(1, (xp - base) / span) };
+}
+
+// --- Inventaire ---------------------------------------------------------------------------
+
+export function itemCount(state: GameState, id: ItemId): number {
+  return state.inventory[id] ?? 0;
+}
+
+export function addItem(state: GameState, id: ItemId, count = 1): void {
+  state.inventory[id] = itemCount(state, id) + count;
+}
+
+export function removeItem(state: GameState, id: ItemId, count = 1): boolean {
+  if (itemCount(state, id) < count) return false;
+  state.inventory[id] = itemCount(state, id) - count;
+  return true;
+}
+
+// --- Quetes -------------------------------------------------------------------------------
+
+export function countFlag(state: GameState, prefix: string, total: number): number {
+  let n = 0;
+  for (let i = 0; i < total; i += 1) {
+    if (state.flags[`${prefix}_${i}`]) n += 1;
+  }
+  return n;
+}
+
+export function litLanterns(state: GameState): number {
+  return countFlag(state, "lantern", LANTERNS_TOTAL);
+}
+
+export function herbsTaken(state: GameState): number {
+  return countFlag(state, "herb", 5);
+}
+
+export function litBraziers(state: GameState): number {
+  return countFlag(state, "brazier", BRAZIERS_TOTAL);
+}
+
+export function renardeauTamed(state: GameState): boolean {
+  return (state.flags.renardeau_tamed ?? 0) > 0;
+}
+
+export function hibouTamed(state: GameState): boolean {
+  return (state.flags.hibou_tamed ?? 0) > 0;
+}
+
+export function activeFamiliars(state: GameState): Familiar[] {
+  return state.familiars.filter((f) => f.active);
+}
+
+export function inactiveFamiliars(state: GameState): Familiar[] {
+  return state.familiars.filter((f) => !f.active);
+}
+
+/** Met a jour les statuts active -> ready quand les objectifs sont remplis. Retourne les quetes devenues prets. */
+export function refreshQuests(state: GameState): QuestId[] {
+  const becameReady: QuestId[] = [];
+  const check = (id: QuestId, ready: boolean) => {
+    if (state.quests[id] === "active" && ready) {
+      state.quests[id] = "ready";
+      becameReady.push(id);
+    }
+  };
+  check("q1", litLanterns(state) >= LANTERNS_TOTAL);
+  check("q2", herbsTaken(state) >= HERBS_NEEDED);
+  check("q3", renardeauTamed(state));
+  check("q4", litBraziers(state) >= BRAZIERS_TOTAL);
+  return becameReady;
+}
+
+export function acceptQuest(state: GameState, id: QuestId): boolean {
+  if (state.quests[id] !== "available") return false;
+  state.quests[id] = "active";
+  refreshQuests(state);
+  return true;
+}
+
+export interface QuestRewardSummary {
+  kobans: number;
+  xp: number;
+  items: { id: ItemId; count: number }[];
+  leveledUp: boolean;
+  newLevel: number;
+}
+
+export function finishQuest(state: GameState, id: QuestId): QuestRewardSummary | null {
+  if (state.quests[id] !== "ready") return null;
+  state.quests[id] = "done";
+  const def = QUESTS[id];
+  state.kobans += def.rewards.kobans;
+  const before = state.level;
+  state.xp += def.rewards.xp;
+  state.level = levelForXp(state.xp);
+  const items = def.rewards.items ?? [];
+  for (const it of items) addItem(state, it.id, it.count);
+  // Deblocages
+  if (id === "q1" && state.quests.q3 === "locked") state.quests.q3 = "available";
+  if (id === "q3" && state.quests.q4 === "locked") state.quests.q4 = "available";
+  return { kobans: def.rewards.kobans, xp: def.rewards.xp, items, leveledUp: state.level > before, newLevel: state.level };
+}
+
+export function getObjectives(state: GameState, id: QuestId): Objective[] {
+  const status = state.quests[id];
+  if (status === "done") return [];
+  switch (id) {
+    case "q1": {
+      const lit = Math.min(LANTERNS_TOTAL, litLanterns(state));
+      return [
+        { text: "Rallumer les lanternes du village avec Feu-follet (F)", current: lit, total: LANTERNS_TOTAL, done: lit >= LANTERNS_TOTAL, count: true },
+        { text: "Revenir voir l'Ancienne Sayuri", current: 0, total: 1, done: false },
+      ];
+    }
+    case "q2": {
+      const herbs = Math.min(HERBS_NEEDED, herbsTaken(state));
+      return [
+        { text: "Cueillir des herbes-lune dans le bois", current: herbs, total: HERBS_NEEDED, done: herbs >= HERBS_NEEDED, count: true },
+        { text: "Rapporter les herbes à Hana", current: 0, total: 1, done: false },
+      ];
+    }
+    case "q3": {
+      const tamed = renardeauTamed(state);
+      const progress = tamed ? 3 : Math.min(3, state.flags.baies_renardeau ?? 0);
+      return [
+        { text: "Apprivoiser le renardeau avec des baies", current: progress, total: 3, done: tamed, count: true },
+        { text: "Revenir voir Tamako à l'animalerie", current: 0, total: 1, done: false },
+      ];
+    }
+    case "q4": {
+      const lit = Math.min(BRAZIERS_TOTAL, litBraziers(state));
+      return [
+        { text: "Éveiller les braseros du sanctuaire avec votre familier (R)", current: lit, total: BRAZIERS_TOTAL, done: lit >= BRAZIERS_TOTAL, count: true },
+        { text: "Revenir voir l'Ancienne Sayuri", current: 0, total: 1, done: false },
+      ];
+    }
+  }
+}
+
+// --- Familiers ---------------------------------------------------------------------------
+
+let familiarSeq = 0;
+
+export function addFamiliar(state: GameState, species: FamiliarSpecies): Familiar {
+  familiarSeq += 1;
+  const def = FAMILIAR_SPECIES[species];
+  const activeCount = activeFamiliars(state).length;
+  const familiar: Familiar = {
+    uid: `${species}-${Date.now()}-${familiarSeq}`,
+    species,
+    name: def.shortName,
+    pelage: 0,
+    active: activeCount < MAX_ACTIVE_FAMILIARS,
+  };
+  state.familiars.push(familiar);
+  state.flags[`${species}_tamed`] = 1;
+  if (!state.bellEquipped && state.bellOwned) state.bellEquipped = true;
+  return familiar;
+}
+
+export function setFamiliarActive(state: GameState, uid: string, active: boolean): boolean {
+  const f = state.familiars.find((x) => x.uid === uid);
+  if (!f || f.active === active) return false;
+  if (active && activeFamiliars(state).length >= MAX_ACTIVE_FAMILIARS) return false;
+  f.active = active;
+  return true;
+}
+
+export function cyclePelage(state: GameState, uid: string): boolean {
+  const f = state.familiars.find((x) => x.uid === uid);
+  if (!f) return false;
+  f.pelage = (f.pelage + 1) % FAMILIAR_SPECIES[f.species].pelages.length;
+  return true;
+}
+
+export function sellFamiliar(state: GameState, uid: string): boolean {
+  const idx = state.familiars.findIndex((x) => x.uid === uid);
+  if (idx < 0) return false;
+  if (state.familiars[idx].active) return false;
+  state.familiars.splice(idx, 1);
+  state.kobans += FAMILIAR_SELL_PRICE;
+  return true;
+}
+
+// --- Sauvegarde --------------------------------------------------------------------------
+
+const SAVE_KEY = "alessia_save_v1";
+const SAVE_VERSION = 1;
+
+export interface SaveFile {
+  version: number;
+  savedAt: number;
+  state: GameState;
+}
+
+export function saveGame(state: GameState, storage: Storage = window.localStorage): boolean {
+  try {
+    const file: SaveFile = { version: SAVE_VERSION, savedAt: Date.now(), state };
+    storage.setItem(SAVE_KEY, JSON.stringify(file));
+    return true;
+  } catch (error) {
+    console.warn("Sauvegarde impossible", error);
+    return false;
+  }
+}
+
+export function hasSave(storage: Storage = window.localStorage): boolean {
+  try {
+    return storage.getItem(SAVE_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** Horodatage de la derniere sauvegarde valide, ou null s'il n'y en a pas. */
+export function savedAtOf(storage: Storage = window.localStorage): number | null {
+  try {
+    const raw = storage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const file = JSON.parse(raw) as SaveFile;
+    if (!file || file.version !== SAVE_VERSION || !file.state || !file.state.started) return null;
+    return typeof file.savedAt === "number" ? file.savedAt : null;
+  } catch {
+    return null;
+  }
+}
+
+export function loadGame(storage: Storage = window.localStorage): GameState | null {
+  try {
+    const raw = storage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const file = JSON.parse(raw) as SaveFile;
+    if (!file || file.version !== SAVE_VERSION || !file.state || !file.state.started) return null;
+    return normalizeState(file.state);
+  } catch (error) {
+    console.warn("Sauvegarde illisible", error);
+    return null;
+  }
+}
+
+export function clearSave(storage: Storage = window.localStorage): void {
+  try {
+    storage.removeItem(SAVE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+const HAT_IDS = new Set<string>(HAT_CHOICES.map((c) => c.id));
+const OUTFIT_IDS = new Set<string>(OUTFIT_CHOICES.map((c) => c.id));
+const ACCESSORY_IDS = new Set<string>(ACCESSORY_CHOICES.map((c) => c.id));
+const BODY_IDS = new Set<string>(BODY_CHOICES.map((c) => c.id));
+const TAIL_IDS = new Set<string>(TAIL_CHOICES.map((c) => c.id));
+const EARS_IDS = new Set<string>(EARS_CHOICES.map((c) => c.id));
+
+function pickChoice<T extends string>(value: unknown, allowed: Set<string>, fallback: T): T {
+  return typeof value === "string" && allowed.has(value) ? (value as T) : fallback;
+}
+
+function pickColor(value: unknown, fallback: string): string {
+  return typeof value === "string" && HEX_COLOR.test(value) ? value.toLowerCase() : fallback;
+}
+
+/**
+ * Apparence valide d'un personnage : complete les champs absents (sauvegardes
+ * anterieures a l'habillage) par les valeurs par defaut et rejette les valeurs inconnues.
+ * Un accessoire retire (ancien masque de renard) est inconnu de ACCESSORY_IDS : il retombe
+ * sur la valeur de repli, « aucun » pour les sauvegardes comme pour la garde-robe.
+ */
+export function normalizeCharacter(raw: Partial<CharacterInfo> | undefined, fallback: CharacterInfo): CharacterInfo {
+  const merged = { ...fallback, ...(raw ?? {}) };
+  return {
+    name: typeof merged.name === "string" && merged.name.trim() ? merged.name.slice(0, 16) : fallback.name,
+    preset: typeof merged.preset === "string" ? merged.preset : fallback.preset,
+    fur: pickColor(merged.fur, fallback.fur),
+    robe: pickColor(merged.robe, fallback.robe),
+    sash: pickColor(merged.sash, fallback.sash),
+    eye: pickColor(merged.eye, fallback.eye),
+    hat: pickChoice<HatId>(merged.hat, HAT_IDS, fallback.hat),
+    outfit: pickChoice<OutfitId>(merged.outfit, OUTFIT_IDS, fallback.outfit),
+    accessory: pickChoice<AccessoryId>(merged.accessory, ACCESSORY_IDS, fallback.accessory),
+    body: pickChoice<BodyId>(merged.body, BODY_IDS, fallback.body),
+    tail: pickChoice<TailId>(merged.tail, TAIL_IDS, fallback.tail),
+    ears: pickChoice<EarsId>(merged.ears, EARS_IDS, fallback.ears),
+  };
+}
+
+/** Apparence seule (sans nom ni modele) d'un personnage, pour la garde-robe. */
+export function lookOfCharacter(c: CharacterInfo): OutfitLook {
+  return {
+    fur: c.fur,
+    robe: c.robe,
+    sash: c.sash,
+    eye: c.eye,
+    hat: c.hat,
+    outfit: c.outfit,
+    accessory: c.accessory,
+    body: c.body,
+    tail: c.tail,
+    ears: c.ears,
+  };
+}
+
+/** Applique une tenue a un personnage en conservant son nom ; le modele devient « personnalise ». */
+export function applyLookToCharacter(c: CharacterInfo, look: OutfitLook): CharacterInfo {
+  // Seuls les champs d'apparence sont repris (une entree de garde-robe porte aussi id et nom).
+  const valid = normalizeCharacter(look as Partial<CharacterInfo>, c);
+  return { name: c.name, preset: "custom", ...lookOfCharacter(valid) };
+}
+
+/** Complete les champs manquants (mise a niveau douce entre iterations). */
+export function normalizeState(raw: GameState): GameState {
+  // Le repli d'apparence est le modele par defaut complet : une sauvegarde anterieure a
+  // l'habillage ne contient ni oeil, ni couvre-chef, ni accessoire, etc.
+  const fallbackChar = PRESET_DEFAULT();
+  const base = createInitialState(fallbackChar, raw.player ?? { x: 0, z: 6.5, facing: Math.PI });
+  const merged: GameState = {
+    ...base,
+    ...raw,
+    character: normalizeCharacter(raw.character, fallbackChar),
+    player: { ...base.player, ...raw.player },
+    quests: { ...base.quests, ...raw.quests },
+    flags: { ...base.flags, ...raw.flags },
+    inventory: { ...base.inventory, ...raw.inventory },
+    familiars: Array.isArray(raw.familiars) ? raw.familiars : [],
+  };
+  merged.level = levelForXp(merged.xp);
+  merged.kobans = typeof merged.kobans === "number" ? merged.kobans : START_KOBANS;
+  merged.bellOwned = Boolean(raw.bellOwned);
+  merged.bellEquipped = Boolean(raw.bellEquipped);
+  return merged;
+}
+
+function PRESET_DEFAULT(): CharacterInfo {
+  return characterFromPreset(PRESETS[0]);
+}
+
+export function characterFromPreset(preset: PresetDef, name?: string): CharacterInfo {
+  return {
+    name: name?.trim() || preset.name,
+    preset: preset.id,
+    fur: preset.fur,
+    robe: preset.robe,
+    sash: preset.sash,
+    eye: preset.eye,
+    hat: preset.hat,
+    outfit: preset.outfit,
+    accessory: preset.accessory,
+    body: preset.body,
+    tail: preset.tail,
+    ears: preset.ears,
+  };
+}
+
+// --- Garde-robe ---------------------------------------------------------------------------
+
+const WARDROBE_KEY = "alessia_wardrobe_v1";
+export const MAX_WARDROBE = 8;
+
+export interface WardrobeEntry extends OutfitLook {
+  id: string;
+  name: string;
+}
+
+function readWardrobeRaw(storage: Storage): unknown {
+  try {
+    const raw = storage.getItem(WARDROBE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+/** Tenues enregistrees (stockage local dedie, partage entre l'ecran de creation et la partie). */
+export function loadWardrobe(storage: Storage = window.localStorage): WardrobeEntry[] {
+  const raw = readWardrobeRaw(storage);
+  if (!Array.isArray(raw)) return [];
+  const out: WardrobeEntry[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const it = item as Partial<WardrobeEntry>;
+    const base = normalizeCharacter(it as Partial<CharacterInfo>, characterFromPreset(PRESETS[0]));
+    out.push({
+      id: typeof it.id === "string" && it.id ? it.id : `tenue-${out.length + 1}`,
+      name: typeof it.name === "string" && it.name.trim() ? it.name.slice(0, 24) : `Tenue ${out.length + 1}`,
+      ...lookOfCharacter(base),
+    });
+    if (out.length >= MAX_WARDROBE) break;
+  }
+  return out;
+}
+
+function writeWardrobe(entries: WardrobeEntry[], storage: Storage): boolean {
+  try {
+    storage.setItem(WARDROBE_KEY, JSON.stringify(entries));
+    return true;
+  } catch (error) {
+    console.warn("Garde-robe non enregistree", error);
+    return false;
+  }
+}
+
+/** Enregistre une tenue ; renvoie l'entree creee, ou null si la garde-robe est pleine. */
+export function addWardrobeEntry(look: OutfitLook, storage: Storage = window.localStorage): WardrobeEntry | null {
+  const entries = loadWardrobe(storage);
+  if (entries.length >= MAX_WARDROBE) return null;
+  let next = 1;
+  for (const e of entries) {
+    const m = /^Tenue (\d+)$/.exec(e.name);
+    if (m) next = Math.max(next, Number(m[1]) + 1);
+  }
+  const entry: WardrobeEntry = {
+    id: `tenue-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e4).toString(36)}`,
+    name: `Tenue ${next}`,
+    ...lookOfCharacter(normalizeCharacter(look as Partial<CharacterInfo>, characterFromPreset(PRESETS[0]))),
+  };
+  entries.push(entry);
+  return writeWardrobe(entries, storage) ? entry : null;
+}
+
+export function removeWardrobeEntry(id: string, storage: Storage = window.localStorage): boolean {
+  const entries = loadWardrobe(storage);
+  const next = entries.filter((e) => e.id !== id);
+  if (next.length === entries.length) return false;
+  return writeWardrobe(next, storage);
+}

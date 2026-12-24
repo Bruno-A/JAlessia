@@ -1,0 +1,567 @@
+/**
+ * Description du monde du MVP (tranche verticale) : Vicus Kitsune + le Bois du Grand Renard.
+ * Source unique de verite pour les positions, collisions et zones jouables.
+ * Aucun objet Three.js ici.
+ */
+
+import {
+  WALL, WALL_WARM, WALL_SAND, WALL_PEACH, ROOF_CORAL, ROOF_PEACH, ROOF_PEACH_LIGHT, ROOF_ROSE, ROOF_MINT, TORII_RED, LEAF, PINE,
+  BLOSSOM, SACRED_LEAF, ROCK, ROCK_LIGHT, ROCK_DARK, MOUNTAIN_1, MOUNTAIN_2, MOUNTAIN_3, MOUNTAIN_4, FUR_ROUX, FUR_AMBRE,
+  FUR_CREAM, FUR_GREYLILAC, FUR_APRICOT, ROBE_INDIGO, ROBE_MOUSSE, ROBE_ROSE, ROBE_TEAL, ROBE_PEACH, ROBE_TANGERINE,
+  SASH_GOLD, SASH_CREAM, SASH_SAND, SASH_ROSE,
+} from "../palette";
+
+export interface Vec2 {
+  x: number;
+  z: number;
+}
+
+export interface CircleCollider {
+  x: number;
+  z: number;
+  r: number;
+  kind: string;
+}
+
+export interface RectCollider {
+  x: number;
+  z: number;
+  hw: number;
+  hd: number;
+  kind: string;
+}
+
+// --- Riviere et pont ----------------------------------------------------------------
+
+export const RIVER_HALF_WIDTH = 2.0;
+
+/** Ligne centrale de la riviere (z en fonction de x). */
+export function riverZ(x: number): number {
+  return -14.5 + Math.sin(x * 0.1) * 1.0;
+}
+
+export const BRIDGE = {
+  x: 4,
+  halfWidth: 1.15,
+  /** Demi-longueur du tablier de part et d'autre de la ligne centrale de la riviere. */
+  halfLength: 3.3,
+  archHeight: 0.55,
+};
+
+export function inRiver(x: number, z: number): boolean {
+  return Math.abs(z - riverZ(x)) < RIVER_HALF_WIDTH;
+}
+
+export function onBridge(x: number, z: number): boolean {
+  return Math.abs(x - BRIDGE.x) <= BRIDGE.halfWidth && Math.abs(z - riverZ(x)) <= BRIDGE.halfLength + 0.2;
+}
+
+/** Hauteur du sol (pont en arche, plateau du sanctuaire). */
+export function groundHeight(x: number, z: number): number {
+  let h = 0;
+  if (onBridge(x, z)) {
+    const t = (z - riverZ(x)) / (BRIDGE.halfLength + 0.2);
+    h = Math.max(h, BRIDGE.archHeight * Math.max(0, 1 - t * t));
+  }
+  if (inSanctuaryPlatform(x, z)) h = Math.max(h, SANCTUARY_PLATFORM.height);
+  return h;
+}
+
+// --- Zones jouables -----------------------------------------------------------------
+
+const VILLAGE = { x: 0, z: 1.5, rx: 19, rz: 14 };
+const ZONE = { x: 1, z: -26.5, rx: 24, rz: 11 };
+
+export const SANCTUARY_PLATFORM = { x: 6, z: -29.5, hw: 3.5, hd: 2.7, height: 0.2 };
+
+export function inSanctuaryPlatform(x: number, z: number): boolean {
+  return (
+    Math.abs(x - SANCTUARY_PLATFORM.x) <= SANCTUARY_PLATFORM.hw &&
+    Math.abs(z - SANCTUARY_PLATFORM.z) <= SANCTUARY_PLATFORM.hd
+  );
+}
+
+function inEllipse(x: number, z: number, e: { x: number; z: number; rx: number; rz: number }): boolean {
+  const dx = (x - e.x) / e.rx;
+  const dz = (z - e.z) / e.rz;
+  return dx * dx + dz * dz <= 1;
+}
+
+// --- Batiments et mobilier (visuel + collisions) -------------------------------------
+
+export interface BuildingDef {
+  id: string;
+  kind: "pagoda" | "house" | "stall" | "kiosk" | "monument";
+  x: number;
+  z: number;
+  hw: number;
+  hd: number;
+  rot?: number;
+  tint?: string;
+  roof?: string;
+}
+
+export const BUILDINGS: BuildingDef[] = [
+  { id: "pagode", kind: "pagoda", x: -8, z: -5.5, hw: 2.7, hd: 2.7, roof: ROOF_CORAL, tint: WALL_WARM },
+  { id: "maison_hana", kind: "house", x: -8.5, z: 8.5, hw: 2.3, hd: 2.1, roof: ROOF_PEACH, tint: WALL },
+  { id: "etal_kenta", kind: "stall", x: 7.5, z: -3.5, hw: 1.8, hd: 1.3, roof: ROOF_ROSE, tint: WALL_SAND },
+  { id: "kiosque_tamako", kind: "kiosk", x: 8.5, z: 7.0, hw: 2.0, hd: 1.5, roof: ROOF_MINT, tint: WALL_SAND },
+  { id: "maison_1", kind: "house", x: -14.5, z: -4.0, hw: 2.0, hd: 1.8, roof: ROOF_PEACH, tint: WALL },
+  { id: "maison_2", kind: "house", x: 14.0, z: -3.5, hw: 2.1, hd: 1.9, roof: ROOF_PEACH_LIGHT, tint: WALL_PEACH },
+  { id: "maison_3", kind: "house", x: 14.5, z: 9.5, hw: 2.0, hd: 1.8, roof: ROOF_PEACH, tint: WALL },
+  { id: "maison_4", kind: "house", x: -4.0, z: 13.2, hw: 2.2, hd: 1.7, roof: ROOF_PEACH_LIGHT, tint: WALL_PEACH },
+  { id: "maison_5", kind: "house", x: 4.2, z: 13.4, hw: 2.2, hd: 1.7, roof: ROOF_PEACH, tint: WALL },
+];
+
+export interface ToriiDef {
+  x: number;
+  z: number;
+  span: number;
+  height: number;
+  rot?: number;
+  tint?: string;
+}
+
+export const TORII: ToriiDef[] = [
+  { x: 4, z: -10.2, span: 3.2, height: 4.3, tint: TORII_RED },
+  { x: 6, z: -25.7, span: 2.8, height: 3.8, tint: TORII_RED },
+];
+
+export interface TreeDef {
+  x: number;
+  z: number;
+  scale: number;
+  kind: "broad" | "pine" | "sacred" | "blossom";
+  tint?: string;
+}
+
+export const TREES: TreeDef[] = [
+  // Village
+  { x: -13.2, z: -8.4, scale: 1.0, kind: "broad", tint: LEAF },
+  { x: 13.4, z: -9.2, scale: 1.1, kind: "blossom", tint: BLOSSOM },
+  { x: 17.0, z: 2.2, scale: 1.0, kind: "broad", tint: LEAF },
+  { x: -16.2, z: 5.4, scale: 1.05, kind: "pine", tint: PINE },
+  { x: 10.2, z: 12.4, scale: 0.95, kind: "blossom", tint: BLOSSOM },
+  { x: -10.6, z: 13.4, scale: 1.0, kind: "pine", tint: PINE },
+  { x: 7.6, z: -8.6, scale: 0.85, kind: "blossom", tint: BLOSSOM },
+  // Zone
+  { x: -20.4, z: -29.6, scale: 1.15, kind: "pine", tint: PINE },
+  { x: -19.2, z: -21.2, scale: 1.0, kind: "broad", tint: LEAF },
+  { x: -8.8, z: -33.2, scale: 1.1, kind: "broad", tint: LEAF },
+  { x: -17.4, z: -31.6, scale: 0.95, kind: "pine", tint: PINE },
+  { x: -2.4, z: -33.0, scale: 1.05, kind: "broad", tint: LEAF },
+  { x: 0.6, z: -29.4, scale: 0.9, kind: "blossom", tint: BLOSSOM },
+  { x: 22.2, z: -21.0, scale: 1.1, kind: "pine", tint: PINE },
+  { x: 21.8, z: -29.8, scale: 1.05, kind: "broad", tint: LEAF },
+  { x: 14.2, z: -33.6, scale: 1.1, kind: "broad", tint: LEAF },
+  { x: -11.6, z: -18.9, scale: 0.85, kind: "blossom", tint: BLOSSOM },
+  // Arbre sacre du sanctuaire
+  { x: 6, z: -34.6, scale: 1.9, kind: "sacred", tint: SACRED_LEAF },
+];
+
+export interface BambooClusterDef {
+  x: number;
+  z: number;
+  count: number;
+  radius: number;
+  height: number;
+}
+
+export const BAMBOO: BambooClusterDef[] = [
+  // Bosquet de l'est (zone)
+  { x: 14.4, z: -20.2, count: 7, radius: 0.85, height: 4.6 },
+  { x: 17.0, z: -21.8, count: 8, radius: 0.95, height: 5.2 },
+  { x: 19.6, z: -23.4, count: 7, radius: 0.85, height: 4.8 },
+  { x: 20.4, z: -26.2, count: 7, radius: 0.8, height: 5.0 },
+  { x: 17.4, z: -27.2, count: 7, radius: 0.85, height: 4.6 },
+  { x: 12.6, z: -26.4, count: 6, radius: 0.75, height: 4.2 },
+  { x: 12.8, z: -22.6, count: 6, radius: 0.75, height: 4.8 },
+  // Bosquets decoratifs du village
+  { x: -17.2, z: -8.4, count: 7, radius: 0.9, height: 4.6 },
+  { x: 17.4, z: -7.6, count: 7, radius: 0.9, height: 4.8 },
+  { x: 16.8, z: 13.2, count: 6, radius: 0.85, height: 4.4 },
+  { x: -16.6, z: 12.8, count: 6, radius: 0.85, height: 4.4 },
+  { x: -15.6, z: 0.6, count: 5, radius: 0.7, height: 4.0 },
+  { x: 16.0, z: 6.6, count: 6, radius: 0.8, height: 4.2 },
+];
+
+export interface RockDef {
+  x: number;
+  z: number;
+  rx: number;
+  ry: number;
+  rz: number;
+  tint?: string;
+}
+
+export const ROCKS: RockDef[] = [
+  // Berges de la riviere (habillage)
+  { x: -16.5, z: -12.4, rx: 0.9, ry: 0.55, rz: 0.7, tint: ROCK },
+  { x: -10.2, z: -13.6, rx: 0.7, ry: 0.45, rz: 0.6, tint: ROCK },
+  { x: -3.2, z: -13.0, rx: 0.8, ry: 0.5, rz: 0.65, tint: ROCK_LIGHT },
+  { x: 10.8, z: -13.6, rx: 0.9, ry: 0.55, rz: 0.7, tint: ROCK },
+  { x: 15.6, z: -13.0, rx: 0.75, ry: 0.5, rz: 0.6, tint: ROCK_LIGHT },
+  { x: -14.0, z: -16.6, rx: 0.8, ry: 0.5, rz: 0.65, tint: ROCK },
+  { x: -6.6, z: -17.4, rx: 0.7, ry: 0.42, rz: 0.55, tint: ROCK_LIGHT },
+  { x: 12.4, z: -17.6, rx: 0.85, ry: 0.5, rz: 0.65, tint: ROCK },
+  // Zone : rochers decoratifs (avec collision)
+  { x: -22.0, z: -25.4, rx: 1.5, ry: 0.9, rz: 1.2, tint: ROCK_DARK },
+  { x: -21.2, z: -33.6, rx: 1.7, ry: 1.1, rz: 1.3, tint: ROCK_DARK },
+  { x: -6.6, z: -36.0, rx: 1.8, ry: 1.0, rz: 1.4, tint: ROCK_DARK },
+  { x: 1.8, z: -37.2, rx: 1.6, ry: 1.2, rz: 1.2, tint: ROCK_DARK },
+  { x: 10.6, z: -36.4, rx: 1.6, ry: 0.9, rz: 1.3, tint: ROCK_DARK },
+  { x: 23.4, z: -30.6, rx: 1.5, ry: 1.0, rz: 1.2, tint: ROCK_DARK },
+  { x: 24.4, z: -24.0, rx: 1.4, ry: 0.9, rz: 1.2, tint: ROCK_DARK },
+  // Village : rochers d'angle
+  { x: -18.2, z: 9.2, rx: 1.2, ry: 0.7, rz: 1.0, tint: ROCK },
+  { x: 18.6, z: 8.4, rx: 1.1, ry: 0.7, rz: 1.0, tint: ROCK },
+  { x: 0.6, z: 15.8, rx: 1.4, ry: 0.7, rz: 0.9, tint: ROCK },
+  { x: -9.6, z: 15.4, rx: 1.2, ry: 0.6, rz: 0.9, tint: ROCK },
+];
+
+export interface DecorLanternDef {
+  x: number;
+  z: number;
+  lit: boolean;
+  scale?: number;
+}
+
+/** Lanternes decoratives (non liees a une quete). */
+export const DECOR_LANTERNS: DecorLanternDef[] = [
+  { x: 2.2, z: -8.2, lit: true },
+  { x: 5.8, z: -8.2, lit: true },
+  { x: -5.6, z: 3.2, lit: true },
+  { x: 5.4, z: 2.6, lit: true },
+  { x: 2.8, z: -18.6, lit: true },
+  { x: 8.4, z: -22.0, lit: true },
+  { x: 3.0, z: -23.6, lit: true },
+  { x: -5.6, z: -24.6, lit: true },
+];
+
+/** Statues de renard (gardiennes). */
+export const STATUES: Vec2[] = [
+  { x: 1.7, z: -10.0 },
+  { x: 6.3, z: -10.0 },
+  { x: 3.3, z: -27.1 },
+  { x: 8.7, z: -27.1 },
+];
+
+/** Petit sanctuaire (hokora) au centre de la place du village. */
+export const MONUMENT: Vec2 = { x: 0, z: 1.5 };
+
+/** Montagnes decoratives (hors zone jouable). */
+export interface MountainDef {
+  x: number;
+  z: number;
+  radius: number;
+  height: number;
+  tint?: string;
+}
+
+export const MOUNTAINS: MountainDef[] = [
+  { x: -46, z: -30, radius: 16, height: 20, tint: MOUNTAIN_1 },
+  { x: -34, z: -52, radius: 15, height: 24, tint: MOUNTAIN_2 },
+  { x: -10, z: -58, radius: 17, height: 26, tint: MOUNTAIN_2 },
+  { x: 16, z: -58, radius: 16, height: 22, tint: MOUNTAIN_2 },
+  { x: 40, z: -48, radius: 15, height: 24, tint: MOUNTAIN_4 },
+  { x: 50, z: -24, radius: 14, height: 18, tint: MOUNTAIN_1 },
+  { x: 50, z: 6, radius: 13, height: 15, tint: MOUNTAIN_3 },
+  { x: 42, z: 32, radius: 15, height: 18, tint: MOUNTAIN_2 },
+  { x: 16, z: 48, radius: 16, height: 16, tint: MOUNTAIN_1 },
+  { x: -12, z: 50, radius: 16, height: 18, tint: MOUNTAIN_2 },
+  { x: -38, z: 38, radius: 15, height: 20, tint: MOUNTAIN_2 },
+  { x: -52, z: 10, radius: 14, height: 17, tint: MOUNTAIN_1 },
+  { x: -52, z: -8, radius: 13, height: 18, tint: MOUNTAIN_2 },
+];
+
+// --- PNJ -------------------------------------------------------------------------
+
+export interface NpcDef {
+  id: string;
+  name: string;
+  role: string;
+  x: number;
+  z: number;
+  facing: number;
+  fur: string;
+  robe: string;
+  sash: string;
+  tails: number;
+  hat: "none" | "kasa" | "bandeau";
+  scale?: number;
+}
+
+export const NPCS: NpcDef[] = [
+  {
+    id: "sayuri",
+    name: "Ancienne Sayuri",
+    role: "Ancienne du village",
+    x: -8,
+    z: -1.6,
+    facing: 0,
+    fur: FUR_CREAM,
+    robe: ROBE_ROSE,
+    sash: SASH_GOLD,
+    tails: 3,
+    hat: "none",
+  },
+  {
+    id: "kenta",
+    name: "Marchand Kenta",
+    role: "Marchand",
+    x: 7.5,
+    z: -1.0,
+    facing: 0,
+    fur: FUR_ROUX,
+    robe: ROBE_INDIGO,
+    sash: SASH_GOLD,
+    tails: 1,
+    hat: "kasa",
+  },
+  {
+    id: "hana",
+    name: "Herboriste Hana",
+    role: "Herboriste",
+    x: -5.1,
+    z: 8.2,
+    facing: Math.PI / 2,
+    fur: FUR_AMBRE,
+    robe: ROBE_MOUSSE,
+    sash: SASH_CREAM,
+    tails: 1,
+    hat: "bandeau",
+  },
+  {
+    id: "tamako",
+    name: "Tamako",
+    role: "Soigneuse de l'animalerie",
+    x: 5.6,
+    z: 6.6,
+    facing: -Math.PI / 2,
+    fur: FUR_APRICOT,
+    robe: ROBE_PEACH,
+    sash: SASH_ROSE,
+    tails: 2,
+    hat: "bandeau",
+  },
+  {
+    id: "taro",
+    name: "Taro",
+    role: "Petit curieux",
+    x: 2.6,
+    z: 3.0,
+    facing: Math.PI,
+    fur: FUR_AMBRE,
+    robe: ROBE_TANGERINE,
+    sash: SASH_CREAM,
+    tails: 1,
+    hat: "none",
+    scale: 0.82,
+  },
+  {
+    id: "ren",
+    name: "Ren le pêcheur",
+    role: "Voisin",
+    x: -2.8,
+    z: 10.4,
+    facing: -Math.PI / 2,
+    fur: FUR_GREYLILAC,
+    robe: ROBE_TEAL,
+    sash: SASH_SAND,
+    tails: 1,
+    hat: "kasa",
+  },
+];
+
+// --- Cibles de quete et recoltes -----------------------------------------------------
+
+export const QUEST_LANTERNS: Vec2[] = [
+  { x: -4.2, z: -7.2 },
+  { x: 10.8, z: -7.8 },
+  { x: -11.4, z: 1.6 },
+];
+
+export const HERB_SPOTS: Vec2[] = [
+  { x: 13.0, z: -19.0 },
+  { x: 15.4, z: -23.6 },
+  { x: 18.4, z: -24.6 },
+  { x: 9.6, z: -19.4 },
+  { x: -3.8, z: -19.4 },
+];
+
+export const BERRY_BUSHES: Vec2[] = [
+  { x: -6.8, z: -22.8 },
+  { x: -16.2, z: -23.4 },
+  { x: 10.8, z: -21.2 },
+  { x: 0.6, z: -20.4 },
+];
+
+export const BRAZIERS: Vec2[] = [
+  { x: 3.6, z: -30.0 },
+  { x: 6.0, z: -31.4 },
+  { x: 8.4, z: -30.0 },
+];
+
+export const DEN = { x: -14.4, z: -28.8 };
+export const RENARDEAU_SPOT: Vec2 = { x: -12.0, z: -26.4 };
+export const HIBOU_SPOT: Vec2 = { x: 10.8, z: -28.4 };
+
+// --- Chemins (pour le rendu des sentiers) ---------------------------------------------
+
+export const PATHS: Vec2[][] = [
+  // Place -> torii du village
+  [
+    { x: 0, z: 2.4 },
+    { x: 0.8, z: -2.4 },
+    { x: 2.6, z: -6.6 },
+    { x: 4, z: -10.2 },
+  ],
+  // Torii -> pont -> carrefour de la zone
+  [
+    { x: 4, z: -10.2 },
+    { x: 4, z: -14.1 },
+    { x: 4, z: -18.2 },
+    { x: 4, z: -21.4 },
+  ],
+  // Carrefour -> sanctuaire
+  [
+    { x: 4, z: -21.4 },
+    { x: 5.0, z: -24.2 },
+    { x: 6, z: -25.8 },
+    { x: 6, z: -28.0 },
+  ],
+  // Carrefour -> clairiere du renardeau
+  [
+    { x: 4, z: -21.4 },
+    { x: -1.6, z: -22.6 },
+    { x: -7.4, z: -25.2 },
+    { x: -11.4, z: -26.4 },
+  ],
+  // Carrefour -> bosquet de bambous
+  [
+    { x: 4, z: -21.4 },
+    { x: 8.8, z: -20.4 },
+    { x: 12.6, z: -21.6 },
+  ],
+  // Place -> Hana
+  [
+    { x: -1.6, z: 3.2 },
+    { x: -3.8, z: 5.4 },
+    { x: -5.0, z: 7.4 },
+  ],
+  // Place -> Kenta
+  [
+    { x: 2.2, z: 2.0 },
+    { x: 4.8, z: -0.2 },
+    { x: 7.0, z: -1.0 },
+  ],
+  // Place -> Tamako
+  [
+    { x: 1.8, z: 3.0 },
+    { x: 4.0, z: 5.0 },
+    { x: 5.6, z: 6.4 },
+  ],
+  // Place -> Sayuri
+  [
+    { x: -0.6, z: 1.4 },
+    { x: -3.6, z: -0.4 },
+    { x: -6.8, z: -1.4 },
+  ],
+];
+
+// --- Collisions -------------------------------------------------------------------
+
+export function buildColliders(): { circles: CircleCollider[]; rects: RectCollider[] } {
+  const circles: CircleCollider[] = [];
+  const rects: RectCollider[] = [];
+
+  for (const b of BUILDINGS) {
+    rects.push({ x: b.x, z: b.z, hw: b.hw + 0.1, hd: b.hd + 0.1, kind: b.kind });
+  }
+  for (const t of TORII) {
+    const half = t.span / 2;
+    circles.push({ x: t.x - half, z: t.z, r: 0.28, kind: "torii" });
+    circles.push({ x: t.x + half, z: t.z, r: 0.28, kind: "torii" });
+  }
+  for (const tree of TREES) {
+    circles.push({ x: tree.x, z: tree.z, r: tree.kind === "sacred" ? 1.25 : 0.42 * tree.scale, kind: "tree" });
+  }
+  for (const b of BAMBOO) {
+    circles.push({ x: b.x, z: b.z, r: b.radius, kind: "bamboo" });
+  }
+  for (const r of ROCKS) {
+    // Les rochers des berges (sans collision utile) restent hors collision.
+    if (r.z > -18 && r.z < -11 && r.ry < 0.6) continue;
+    circles.push({ x: r.x, z: r.z, r: Math.max(r.rx, r.rz) * 0.85, kind: "rock" });
+  }
+  for (const s of STATUES) circles.push({ x: s.x, z: s.z, r: 0.45, kind: "statue" });
+  circles.push({ x: MONUMENT.x, z: MONUMENT.z, r: 0.85, kind: "monument" });
+  for (const l of QUEST_LANTERNS) circles.push({ x: l.x, z: l.z, r: 0.32, kind: "lantern" });
+  for (const l of DECOR_LANTERNS) circles.push({ x: l.x, z: l.z, r: 0.3, kind: "lantern" });
+  for (const b of BERRY_BUSHES) circles.push({ x: b.x, z: b.z, r: 0.62, kind: "bush" });
+  for (const b of BRAZIERS) circles.push({ x: b.x, z: b.z, r: 0.42, kind: "brazier" });
+  circles.push({ x: DEN.x, z: DEN.z, r: 1.2, kind: "den" });
+  circles.push({ x: HIBOU_SPOT.x, z: HIBOU_SPOT.z, r: 0.36, kind: "owl-post" });
+  for (const n of NPCS) circles.push({ x: n.x, z: n.z, r: 0.4, kind: "npc" });
+
+  return { circles, rects };
+}
+
+const colliders = buildColliders();
+
+export const WORLD_BOUNDS = "Vicus Kitsune et le Bois du Grand Renard";
+
+function insideAnyZone(x: number, z: number): boolean {
+  if (inEllipse(x, z, VILLAGE)) return true;
+  if (inEllipse(x, z, ZONE)) return true;
+  if (Math.abs(x - BRIDGE.x) <= BRIDGE.halfWidth && z >= -18.4 && z <= -10.0) return true;
+  return false;
+}
+
+function collidesAt(x: number, z: number, radius: number): boolean {
+  for (const c of colliders.circles) {
+    const rr = c.r + radius;
+    const dx = x - c.x;
+    const dz = z - c.z;
+    if (dx * dx + dz * dz < rr * rr) return true;
+  }
+  for (const r of colliders.rects) {
+    if (Math.abs(x - r.x) < r.hw + radius && Math.abs(z - r.z) < r.hd + radius) return true;
+  }
+  return false;
+}
+
+/** Le point (x, z) est-il praticable pour un personnage de rayon donne ? */
+export function canStand(x: number, z: number, radius = 0.36): boolean {
+  // Bords : on teste le centre et deux points legerement decales pour eviter de traverser une berge.
+  if (!insideAnyZone(x, z)) return false;
+  if (inRiver(x, z) && !onBridge(x, z)) return false;
+  // Garde-fous du pont : on ne tombe pas dans l'eau en marchant sur le cote.
+  if (onBridge(x, z) && Math.abs(x - BRIDGE.x) > BRIDGE.halfWidth - radius * 0.5) return false;
+  if (collidesAt(x, z, radius)) return false;
+  return true;
+}
+
+/** Point praticable le plus proche d'une cible (pour corriger un clic sur l'eau ou un batiment). */
+export function nearestWalkable(x: number, z: number, radius = 0.36, maxDistance = 3.2): Vec2 | null {
+  if (canStand(x, z, radius)) return { x, z };
+  for (let d = 0.3; d <= maxDistance; d += 0.3) {
+    const steps = Math.max(8, Math.round(d * 8));
+    let best: Vec2 | null = null;
+    let bestDist = Infinity;
+    for (let i = 0; i < steps; i += 1) {
+      const a = (i / steps) * Math.PI * 2;
+      const px = x + Math.cos(a) * d;
+      const pz = z + Math.sin(a) * d;
+      if (canStand(px, pz, radius)) {
+        const dist = (px - x) ** 2 + (pz - z) ** 2;
+        if (dist < bestDist) {
+          best = { x: px, z: pz };
+          bestDist = dist;
+        }
+      }
+    }
+    if (best) return best;
+  }
+  return null;
+}

@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#efe5cf" />
+    <title>Jeu d'Alessia — Vicus Kitsune</title>
+  </head>
+  <body>
+    <div id="app">
+      <div id="viewport" aria-label="Scène 3D du jeu"></div>
+      <div id="paper-grain" aria-hidden="true"></div>
+
+      <!-- HUD en jeu -->
+      <div id="hud" class="hidden">
+        <header id="hud-header" class="parchment">
+          <div class="hud-identity">
+            <div id="hud-avatar" class="hud-avatar" aria-hidden="true"></div>
+            <div class="hud-identity-text">
+              <div id="hud-name" class="hud-name">Akira</div>
+              <div class="hud-sub">
+                <span>Kitsune</span> · <span>Sorcier</span> · <span id="hud-level">Niv. 1</span>
+              </div>
+            </div>
+          </div>
+          <div class="hud-xp-wrap">
+            <div class="hud-xp" role="progressbar" aria-label="Expérience">
+              <div id="hud-xp-fill" class="hud-xp-fill"></div>
+            </div>
+            <span id="hud-xp-text" class="hud-xp-text">0 / 50 XP</span>
+          </div>
+          <div class="hud-meta">
+            <span id="hud-kobans" class="chip hud-kobans">Kobans : 12</span>
+          </div>
+        </header>
+
+        <section id="hud-quest" class="parchment quest-card" aria-live="polite">
+          <div class="quest-card-head">
+            <span class="quest-card-kicker">Quête en cours</span>
+            <span id="hud-quest-giver" class="quest-card-giver"></span>
+          </div>
+          <div id="hud-quest-title" class="quest-card-title">Aucune quête en cours</div>
+          <ul id="hud-quest-objectives" class="quest-objectives"></ul>
+        </section>
+
+        <nav id="hud-menu" class="hud-menu" aria-label="Menus">
+          <button id="btn-journal" class="btn-pill" type="button">Journal</button>
+          <button id="btn-bag" class="btn-pill" type="button">Sac</button>
+          <button id="btn-familiers" class="btn-pill" type="button">Familiers</button>
+          <button id="btn-settings" class="btn-pill" type="button">Paramètres</button>
+        </nav>
+
+        <div id="hud-camera" class="hud-camera" aria-label="Caméra">
+          <button id="btn-rot-left" class="btn-round" type="button" aria-label="Pivoter la caméra à gauche">⟲</button>
+          <button id="btn-rot-right" class="btn-round" type="button" aria-label="Pivoter la caméra à droite">⟳</button>
+          <button id="btn-zoom-in" class="btn-round" type="button" aria-label="Zoomer">+</button>
+          <button id="btn-zoom-out" class="btn-round" type="button" aria-label="Dézoomer">−</button>
+        </div>
+
+        <div id="hud-actions" class="hud-actions">
+          <button id="btn-interact" class="btn-action btn-interact hidden" type="button">
+            <span class="btn-action-glyph" aria-hidden="true">✦</span>
+            <span id="btn-interact-label" class="btn-action-label">Interagir</span>
+          </button>
+          <button id="btn-familiar" class="btn-action" type="button" aria-label="Pouvoir du familier (R)">
+            <span class="btn-action-glyph" aria-hidden="true">♥</span>
+            <span class="btn-action-label">Familier</span>
+            <span id="familiar-cd" class="btn-action-cd"></span>
+          </button>
+          <button id="btn-spell" class="btn-action btn-spell" type="button" aria-label="Feu-follet (F)">
+            <span class="btn-action-glyph" aria-hidden="true">✹</span>
+            <span class="btn-action-label">Feu-follet</span>
+            <span id="spell-cd" class="btn-action-cd"></span>
+          </button>
+        </div>
+
+        <div id="hud-hint" class="hud-hint">Touchez le sol pour vous déplacer</div>
+        <div id="hud-toast" class="toast" role="status" aria-live="polite"></div>
+        <div id="hud-banner" class="banner hidden" role="status" aria-live="polite">
+          <div id="hud-banner-title" class="banner-title"></div>
+          <div id="hud-banner-sub" class="banner-sub"></div>
+        </div>
+      </div>
+
+      <!-- Dialogue -->
+      <div id="dialog-layer" class="sheet-layer hidden" role="dialog" aria-modal="true" aria-labelledby="dialog-speaker">
+        <div class="sheet parchment">
+          <div class="sheet-head">
+            <span id="dialog-speaker" class="sheet-speaker"></span>
+            <button id="dialog-close" class="btn-close" type="button" aria-label="Fermer">✕</button>
+          </div>
+          <p id="dialog-text" class="dialog-text"></p>
+          <div id="dialog-options" class="dialog-options"></div>
+        </div>
+      </div>
+
+      <!-- Panneau modal -->
+      <div id="panel-layer" class="panel-layer hidden" role="dialog" aria-modal="true" aria-labelledby="panel-title">
+        <div class="panel parchment">
+          <div class="panel-head">
+            <h2 id="panel-title"></h2>
+            <button id="panel-close" class="btn-close" type="button" aria-label="Fermer">✕</button>
+          </div>
+          <div id="panel-body" class="panel-body"></div>
+        </div>
+      </div>
+
+      <!-- Message de bienvenue (validation explicite par le bouton) -->
+      <div id="welcome-layer" class="welcome-layer hidden" role="dialog" aria-modal="true" aria-labelledby="welcome-title" aria-describedby="welcome-sub">
+        <div class="welcome-card parchment">
+          <p class="creation-kicker">Vicus Kitsune</p>
+          <h2 id="welcome-title" class="welcome-title">Bienvenue à Vicus Kitsune</h2>
+          <p id="welcome-sub" class="welcome-sub"></p>
+          <button id="btn-welcome-ok" class="btn-primary welcome-ok" type="button">Commencer</button>
+        </div>
+      </div>
+
+      <!-- Creation de personnage -->
+      <div id="creation" class="creation hidden">
+        <div class="creation-panel parchment">
+          <div class="creation-head">
+            <p class="creation-kicker">Jeu d'Alessia · Tranche verticale</p>
+            <h1 class="creation-title">Vicus Kitsune</h1>
+            <p class="creation-lead">Créez votre kitsune sorcier, puis explorez le village et le Bois du Grand Renard.</p>
+            <div class="creation-fixed">
+              <span class="chip">Espèce : Kitsune</span>
+              <span class="chip">Classe : Sorcier</span>
+              <span class="chip">Village : Vicus Kitsune</span>
+            </div>
+
+            <div class="creation-toolbar">
+              <div class="creation-rotate" role="group" aria-label="Orientation du personnage">
+                <button id="creation-rotate-left" class="btn-round" type="button" aria-label="Faire pivoter le personnage vers la gauche">⟲</button>
+                <button id="creation-rotate-right" class="btn-round" type="button" aria-label="Faire pivoter le personnage vers la droite">⟳</button>
+                <button id="creation-tilt-back" class="btn-round btn-tilt" type="button" aria-label="Incliner le personnage vers l'arrière">▲</button>
+                <button id="creation-tilt-forward" class="btn-round btn-tilt" type="button" aria-label="Incliner le personnage vers l'avant">▼</button>
+                <span class="creation-rotate-hint">Glissez le personnage · ← → pivoter · ↑ ↓ incliner</span>
+              </div>
+              <button id="btn-random" class="btn-secondary btn-random" type="button">Au hasard</button>
+            </div>
+          </div>
+
+          <div class="creation-tabs" role="tablist" aria-label="Personnalisation du personnage">
+            <button id="creation-tab-model" class="creation-tab" type="button" role="tab" aria-selected="true" aria-controls="creation-panel-model" data-tab="model">Modèle</button>
+            <button id="creation-tab-colors" class="creation-tab" type="button" role="tab" aria-selected="false" aria-controls="creation-panel-colors" data-tab="colors" tabindex="-1">Couleurs</button>
+            <button id="creation-tab-outfit" class="creation-tab" type="button" role="tab" aria-selected="false" aria-controls="creation-panel-outfit" data-tab="outfit" tabindex="-1">Tenue</button>
+            <button id="creation-tab-traits" class="creation-tab" type="button" role="tab" aria-selected="false" aria-controls="creation-panel-traits" data-tab="traits" tabindex="-1">Traits</button>
+            <button id="creation-tab-wardrobe" class="creation-tab" type="button" role="tab" aria-selected="false" aria-controls="creation-panel-wardrobe" data-tab="wardrobe" tabindex="-1">Garde-robe</button>
+          </div>
+
+          <div class="creation-tabpanels">
+            <section id="creation-panel-model" class="creation-tabpanel" role="tabpanel" aria-labelledby="creation-tab-model" data-panel="model">
+              <div class="creation-block">
+                <h3>Modèle de départ</h3>
+                <div id="creation-presets" class="preset-row"></div>
+              </div>
+              <div class="creation-block">
+                <h3>Nom</h3>
+                <input id="creation-name" class="name-input" type="text" maxlength="16" autocomplete="off" spellcheck="false" aria-label="Nom du personnage" />
+              </div>
+            </section>
+
+            <section id="creation-panel-colors" class="creation-tabpanel" role="tabpanel" aria-labelledby="creation-tab-colors" data-panel="colors" hidden>
+              <div class="creation-block color-tab">
+                <div id="creation-color-families" class="color-families" role="group" aria-label="Élément du personnage à colorer">
+                  <button type="button" class="color-family" data-family="fur" aria-pressed="true"><span class="swatch-dot" data-family-dot="fur"></span>Pelage</button>
+                  <button type="button" class="color-family" data-family="robe" aria-pressed="false"><span class="swatch-dot" data-family-dot="robe"></span>Vêtement</button>
+                  <button type="button" class="color-family" data-family="sash" aria-pressed="false"><span class="swatch-dot" data-family-dot="sash"></span>Ceinture et col</button>
+                  <button type="button" class="color-family" data-family="eye" aria-pressed="false"><span class="swatch-dot" data-family-dot="eye"></span>Yeux</button>
+                </div>
+                <div class="color-picker">
+                  <div class="color-wheel-wrap">
+                    <canvas id="color-wheel" class="color-wheel" width="180" height="180" tabindex="0" role="slider" aria-label="Roue des couleurs : cliquez sur l'anneau pour la teinte et dans le carré pour la clarté. Au clavier : flèches gauche et droite pour la teinte, flèches haut et bas pour la clarté." aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" aria-valuetext="#000000"></canvas>
+                  </div>
+                  <div class="color-side">
+                    <div id="creation-color-swatches" class="swatch-col"></div>
+                    <div class="color-readout"><span class="swatch-dot" id="color-preview"></span><span id="color-hex">#000000</span></div>
+                  </div>
+                </div>
+                <p class="color-hint">Cliquez sur l'anneau pour la teinte, dans le carré pour la clarté. Clavier : ← → teinte, ↑ ↓ clarté.</p>
+              </div>
+            </section>
+
+            <section id="creation-panel-outfit" class="creation-tabpanel" role="tabpanel" aria-labelledby="creation-tab-outfit" data-panel="outfit" hidden>
+              <div class="creation-block">
+                <h3>Vêtement</h3>
+                <div id="creation-outfit" class="swatch-row"></div>
+              </div>
+              <div class="creation-block">
+                <h3>Couvre-chef</h3>
+                <div id="creation-hat" class="swatch-row"></div>
+              </div>
+              <div class="creation-block">
+                <h3>Accessoire</h3>
+                <div id="creation-accessory" class="swatch-row"></div>
+              </div>
+            </section>
+
+            <section id="creation-panel-traits" class="creation-tabpanel" role="tabpanel" aria-labelledby="creation-tab-traits" data-panel="traits" hidden>
+              <div class="creation-block">
+                <h3>Silhouette</h3>
+                <div id="creation-body" class="swatch-row"></div>
+              </div>
+              <div class="creation-block">
+                <h3>Queue</h3>
+                <div id="creation-tail" class="swatch-row"></div>
+              </div>
+              <div class="creation-block">
+                <h3>Oreilles</h3>
+                <div id="creation-ears" class="swatch-row"></div>
+              </div>
+            </section>
+
+            <section id="creation-panel-wardrobe" class="creation-tabpanel creation-tabpanel-wardrobe" role="tabpanel" aria-labelledby="creation-tab-wardrobe" data-panel="wardrobe" hidden>
+              <div class="creation-block wardrobe-tab">
+                <h3>Garde-robe</h3>
+                <div id="creation-wardrobe" class="wardrobe-list"></div>
+                <div class="wardrobe-actions">
+                  <button id="btn-save-outfit" class="btn-secondary" type="button">Enregistrer cette tenue</button>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <div class="creation-actions">
+            <button id="btn-start" class="btn-primary" type="button">Commencer l'aventure</button>
+            <button id="btn-continue" class="btn-secondary hidden" type="button">Reprendre la partie</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Ecran de chargement -->
+      <div id="boot" class="boot">
+        <div class="boot-card parchment">
+          <p class="creation-kicker">Jeu d'Alessia</p>
+          <h1>Vicus Kitsune</h1>
+          <p id="boot-text">Chargement du village…</p>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

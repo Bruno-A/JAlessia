@@ -1,0 +1,1513 @@
+import * as THREE from "three";
+import { createRenderer } from "./render/app/createRenderer";
+import { createLoop } from "./render/app/createLoop";
+import { createPreviewStage } from "./render/app/previewStage";
+import { engravingShared, PAPER_HEX } from "./render/engraving/engraving";
+import { buildStaticWorld } from "./render/world/buildWorld";
+import {
+  buildBrazier,
+  buildBush,
+  buildHerb,
+  buildQuestLantern,
+  createGlowSprite,
+  createMarker,
+  type BushRig,
+  type HerbRig,
+  type LitRig,
+  type MarkerSprite,
+} from "./render/world/dynamic";
+import { buildKitsuneRig, type CharacterRig } from "./render/characters/kitsune";
+import { buildFoxCubRig, buildOwlRig } from "./render/characters/familiers";
+import { createCameraRig } from "./input/cameraRig";
+import { attachControls } from "./input/controls";
+import { createUI, type UI } from "./ui/ui";
+import { buildDialog, npcHasQuestMarker, type DialogNode } from "./simulation/dialogs";
+import * as W from "./simulation/worldData";
+import {
+  BRAZIERS_TOTAL,
+  FAMILIAR_SELL_PRICE,
+  FAMILIAR_SPECIES,
+  ITEMS,
+  LANTERNS_TOTAL,
+  MAX_WARDROBE,
+  PRESETS,
+  QUESTS,
+  SHOP_BAIE_PRICE,
+  SHOP_BELL_PRICE,
+  acceptQuest,
+  activeFamiliars,
+  addFamiliar,
+  addItem,
+  addWardrobeEntry,
+  applyLookToCharacter,
+  characterFromPreset,
+  clearSave,
+  createInitialState,
+  cyclePelage,
+  finishQuest,
+  hasSave,
+  itemCount,
+  loadGame,
+  loadWardrobe,
+  lookOfCharacter,
+  refreshQuests,
+  removeItem,
+  removeWardrobeEntry,
+  saveGame,
+  savedAtOf,
+  setFamiliarActive,
+  sellFamiliar as sellFamiliarState,
+  type CharacterInfo,
+  type Familiar,
+  type GameState,
+  type OutfitLook,
+  type QuestId,
+} from "./simulation/state";
+
+// --- Types internes ---------------------------------------------------------------------
+
+interface Interactable {
+  id: string;
+  x: number;
+  z: number;
+  range: number;
+  root: THREE.Object3D | null;
+  active(): boolean;
+  label(): string;
+  act(): void;
+}
+
+interface NpcRuntime {
+  def: W.NpcDef;
+  rig: CharacterRig;
+  marker: MarkerSprite;
+  interactable: Interactable;
+}
+
+interface FamiliarRuntime {
+  uid: string;
+  species: Familiar["species"];
+  rig: CharacterRig;
+  fox?: ReturnType<typeof buildFoxCubRig>;
+  x: number;
+  z: number;
+  facing: number;
+  hop: number;
+}
+
+interface Orb {
+  mesh: THREE.Mesh;
+  glow: THREE.Sprite;
+  from: THREE.Vector3;
+  to: THREE.Vector3;
+  t: number;
+  dur: number;
+  onArrive: () => void;
+}
+
+const PLAYER_SPEED = 5.4;
+const SPELL_COOLDOWN = 0.8;
+const SPELL_RANGE = 5.6;
+const FAMILIAR_COOLDOWN = 2.4;
+const FAMILIAR_COOLDOWN_BELL = 1.0;
+const FAMILIAR_RANGE = 5.2;
+
+function shortAngle(from: number, to: number): number {
+  let d = (to - from) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+export interface GameHandle {
+  /** Acces de test (lecture / pilotage scripte). */
+  debug: Record<string, unknown>;
+}
+
+export async function startGameApp(container: HTMLElement): Promise<GameHandle> {
+  const ui: UI = createUI();
+  ui.boot("Chargement du village…");
+
+  const renderer = createRenderer(container);
+  engravingShared.uPixelRatio.value = renderer.getPixelRatio();
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(PAPER_HEX);
+
+  const cameraRig = createCameraRig(new THREE.Vector3(0, 0, 5));
+
+  // --- Apercu de l'ecran de creation (scene dediee, rendu a la demande) ---
+  const previewStage = createPreviewStage();
+  const creationPanel = document.querySelector<HTMLElement>("#creation .creation-panel");
+  let previewRenders = 0;
+
+  // --- Monde statique ---
+  const world = buildStaticWorld();
+  scene.add(world.group);
+
+  // --- Etat ---
+  let state: GameState | null = null;
+  let mode: "creation" | "playing" = "creation";
+  let resetting = false;
+  let previewRig: CharacterRig | null = null;
+  let playerRig: CharacterRig | null = null;
+  let playerFacing = Math.PI;
+  let moveTarget: { x: number; z: number } | null = null;
+  let pendingInteract: string | null = null;
+  let currentPrompt: string | null = null;
+  let nearestInteractable: Interactable | null = null;
+  let dialogNode: DialogNode | null = null;
+  let dialogNpcId: string | null = null;
+  let spellCooldown = 0;
+  let familiarCooldown = 0;
+  let famCooldownMax = FAMILIAR_COOLDOWN;
+  let saveTimer = 0;
+  // Sauvegarde : empreinte de l'etat deja ecrit (hors temps de jeu), horodatage et compteur d'ecritures.
+  let lastSavedSnapshot: string | null = null;
+  let lastSavedAt: number | null = null;
+  let lastSaveKind: "auto" | "manual" | null = null;
+  let saveWrites = 0;
+  let elapsed = 0;
+  const interactables: Interactable[] = [];
+  const interactableById = new Map<string, Interactable>();
+
+  const registerInteractable = (it: Interactable): Interactable => {
+    interactables.push(it);
+    interactableById.set(it.id, it);
+    if (it.root) it.root.userData.interactId = it.id;
+    return it;
+  };
+
+  // --- Cibles dynamiques ---
+  const lanternRigs: LitRig[] = [];
+  const lanternMarkers: MarkerSprite[] = [];
+  W.QUEST_LANTERNS.forEach((pos, i) => {
+    const rig = buildQuestLantern(pos.x, pos.z);
+    scene.add(rig.group);
+    lanternRigs.push(rig);
+    const marker = createMarker();
+    marker.sprite.position.set(0, 2.75, 0);
+    rig.group.add(marker.sprite);
+    lanternMarkers.push(marker);
+    registerInteractable({
+      id: `lantern_${i}`,
+      x: pos.x,
+      z: pos.z,
+      range: 2.7,
+      root: rig.group,
+      active: () => state !== null && !state.flags[`lantern_${i}`],
+      label: () => "Allumer la lanterne (Feu-follet)",
+      act: () => {
+        if (spellCooldown > 0) return;
+        castSpellAtLantern(i);
+      },
+    });
+  });
+
+  const herbRigs: HerbRig[] = [];
+  const herbMarkers: MarkerSprite[] = [];
+  W.HERB_SPOTS.forEach((pos, i) => {
+    const rig = buildHerb(pos.x, pos.z);
+    scene.add(rig.group);
+    herbRigs.push(rig);
+    const marker = createMarker();
+    marker.sprite.position.set(0, 1.15, 0);
+    rig.group.add(marker.sprite);
+    herbMarkers.push(marker);
+    registerInteractable({
+      id: `herb_${i}`,
+      x: pos.x,
+      z: pos.z,
+      range: 2.0,
+      root: rig.group,
+      active: () => state !== null && !state.flags[`herb_${i}`],
+      label: () => "Cueillir l'herbe-lune",
+      act: () => gatherHerb(i),
+    });
+  });
+
+  const bushRigs: BushRig[] = [];
+  W.BERRY_BUSHES.forEach((pos, i) => {
+    const rig = buildBush(pos.x, pos.z);
+    scene.add(rig.group);
+    bushRigs.push(rig);
+    registerInteractable({
+      id: `bush_${i}`,
+      x: pos.x,
+      z: pos.z,
+      range: 2.3,
+      root: rig.group,
+      active: () => state !== null && (state.flags[`bush_${i}`] ?? 0) > 0,
+      label: () => `Cueillir des baies (${state?.flags[`bush_${i}`] ?? 0} restantes)`,
+      act: () => gatherBerries(i),
+    });
+  });
+
+  const brazierRigs: LitRig[] = [];
+  const brazierMarkers: MarkerSprite[] = [];
+  W.BRAZIERS.forEach((pos, i) => {
+    const rig = buildBrazier(pos.x, pos.z, W.SANCTUARY_PLATFORM.height);
+    scene.add(rig.group);
+    brazierRigs.push(rig);
+    const marker = createMarker();
+    marker.sprite.position.set(0, 2.35, 0);
+    rig.group.add(marker.sprite);
+    brazierMarkers.push(marker);
+    registerInteractable({
+      id: `brazier_${i}`,
+      x: pos.x,
+      z: pos.z,
+      range: 2.7,
+      root: rig.group,
+      active: () => state !== null && !state.flags[`brazier_${i}`],
+      label: () => (activeFamiliars(state!).length > 0 ? "Éveiller le brasero avec le familier (R)" : "Brasero éteint (familier requis)"),
+      act: () => castFamiliarAtBrazier(i),
+    });
+  });
+
+  // --- PNJ ---
+  const npcs: NpcRuntime[] = [];
+  for (const def of W.NPCS) {
+    const rig = buildKitsuneRig({ fur: def.fur, robe: def.robe, sash: def.sash, tails: def.tails, hat: def.hat, scale: def.scale ?? 0.96 });
+    rig.group.position.set(def.x, 0, def.z);
+    rig.group.rotation.y = def.facing;
+    scene.add(rig.group);
+    const marker = createMarker();
+    marker.sprite.position.set(0, 2.55 * (def.scale ?? 0.96), 0);
+    rig.group.add(marker.sprite);
+    const interactable = registerInteractable({
+      id: `npc:${def.id}`,
+      x: def.x,
+      z: def.z,
+      range: 2.5,
+      root: rig.group,
+      active: () => state !== null && mode === "playing",
+      label: () => `Parler à ${def.name}`,
+      act: () => openDialogForNpc(def.id),
+    });
+    npcs.push({ def, rig, marker, interactable });
+  }
+
+  // --- Familiers sauvages ---
+  const renardeauRig = buildFoxCubRig({ fur: FAMILIAR_SPECIES.renardeau.pelages[0].color, scale: 0.66 });
+  renardeauRig.group.position.set(W.RENARDEAU_SPOT.x, 0, W.RENARDEAU_SPOT.z);
+  renardeauRig.group.rotation.y = 0.7;
+  scene.add(renardeauRig.group);
+  const renardeauMarker = createMarker();
+  renardeauMarker.sprite.position.set(0, 1.75, 0);
+  renardeauRig.group.add(renardeauMarker.sprite);
+  registerInteractable({
+    id: "wild:renardeau",
+    x: W.RENARDEAU_SPOT.x,
+    z: W.RENARDEAU_SPOT.z,
+    range: 2.5,
+    root: renardeauRig.group,
+    active: () => state !== null && !state.flags.renardeau_tamed,
+    label: () =>
+      itemCount(state!, "baie") > 0
+        ? `Offrir une baie au renardeau (${state!.flags.baies_renardeau ?? 0}/3)`
+        : "Le renardeau renifle votre sac vide",
+    act: () => offerBerry("renardeau"),
+  });
+
+  const hibouRig = buildOwlRig({ scale: 0.8, shadow: false });
+  hibouRig.group.position.set(W.HIBOU_SPOT.x, 1.62, W.HIBOU_SPOT.z);
+  hibouRig.group.rotation.y = -0.6;
+  scene.add(hibouRig.group);
+  const hibouMarker = createMarker();
+  hibouMarker.sprite.position.set(0, 1.2, 0);
+  hibouRig.group.add(hibouMarker.sprite);
+  registerInteractable({
+    id: "wild:hibou",
+    x: W.HIBOU_SPOT.x,
+    z: W.HIBOU_SPOT.z,
+    range: 2.7,
+    root: hibouRig.group,
+    active: () => state !== null && !state.flags.hibou_tamed,
+    label: () =>
+      itemCount(state!, "baie") > 0
+        ? `Offrir une baie au hibou (${state!.flags.baies_hibou ?? 0}/2)`
+        : "Le hibou vous observe en silence",
+    act: () => offerBerry("hibou"),
+  });
+
+  // --- Marqueur de destination ---
+  const destMarker = createMarker();
+  destMarker.sprite.visible = false;
+  scene.add(destMarker.sprite);
+
+  // --- Familiers actifs (suiveurs) ---
+  const familiarRuntimes = new Map<string, FamiliarRuntime>();
+
+  // --- Saisie ---
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const tmpPoint = new THREE.Vector3();
+
+  const controls = attachControls(renderer.domElement, {
+    onTap: (x, y) => handleTap(x, y),
+    onPinch: (scale) => cameraRig.zoomBy(scale),
+    onWheel: (deltaY) => cameraRig.zoomBy(deltaY > 0 ? 1.1 : 0.91),
+  });
+
+  // --- Construction de l'avatar ---
+  const buildPlayerRig = (char: CharacterInfo): CharacterRig => {
+    const rig = buildKitsuneRig({
+      fur: char.fur,
+      robe: char.robe,
+      sash: char.sash,
+      eye: char.eye,
+      hat: char.hat,
+      outfit: char.outfit,
+      accessory: char.accessory,
+      body: char.body,
+      tail: char.tail,
+      ears: char.ears,
+      scale: 1,
+    });
+    return rig;
+  };
+
+  const setPreview = (char: CharacterInfo) => {
+    previewRig = buildPlayerRig(char);
+    previewStage.setCharacter(previewRig.group);
+    renderCreation();
+  };
+
+  // --- Utilitaires de monde ---
+  const setLanternLit = (i: number, lit: boolean) => {
+    const rig = lanternRigs[i];
+    if (rig) rig.setLit(lit);
+  };
+
+  const applyWorldFromState = () => {
+    if (!state) return;
+    for (let i = 0; i < lanternRigs.length; i += 1) setLanternLit(i, Boolean(state.flags[`lantern_${i}`]));
+    for (let i = 0; i < herbRigs.length; i += 1) herbRigs[i].setAvailable(!state.flags[`herb_${i}`]);
+    for (let i = 0; i < bushRigs.length; i += 1) bushRigs[i].setBerries(state.flags[`bush_${i}`] ?? 0);
+    for (let i = 0; i < brazierRigs.length; i += 1) brazierRigs[i].setLit(Boolean(state.flags[`brazier_${i}`]));
+    renardeauRig.group.visible = !state.flags.renardeau_tamed;
+    hibouRig.group.visible = !state.flags.hibou_tamed;
+  };
+
+  const syncMarkers = () => {
+    if (!state) return;
+    for (const npc of npcs) {
+      npc.marker.set(npcHasQuestMarker(npc.def.id, state));
+    }
+    const q1Active = state.quests.q1 === "active";
+    for (let i = 0; i < lanternMarkers.length; i += 1) {
+      const show = q1Active && !state.flags[`lantern_${i}`];
+      lanternMarkers[i].set(show ? "target" : null);
+    }
+    const q2Active = state.quests.q2 === "active";
+    for (let i = 0; i < herbMarkers.length; i += 1) {
+      const show = q2Active && !state.flags[`herb_${i}`];
+      herbMarkers[i].set(show ? "target" : null);
+    }
+    const q4Active = state.quests.q4 === "active";
+    for (let i = 0; i < brazierMarkers.length; i += 1) {
+      const show = q4Active && !state.flags[`brazier_${i}`];
+      brazierMarkers[i].set(show ? "target" : null);
+    }
+    if (!state.flags.renardeau_tamed) {
+      renardeauMarker.set(state.quests.q3 === "active" ? "target" : "familiar");
+    } else {
+      renardeauMarker.set(null);
+    }
+    hibouMarker.set(state.flags.hibou_tamed ? null : "familiar");
+  };
+
+  const familiarPelageColor = (f: Familiar): string => {
+    const def = FAMILIAR_SPECIES[f.species];
+    return def.pelages[f.pelage % def.pelages.length].color;
+  };
+
+  const createFamiliarRuntime = (f: Familiar): FamiliarRuntime => {
+    const color = familiarPelageColor(f);
+    const anchorX = state ? state.player.x : 0;
+    const anchorZ = state ? state.player.z : 6.5;
+    let rig: CharacterRig;
+    let fox: ReturnType<typeof buildFoxCubRig> | undefined;
+    if (f.species === "renardeau") {
+      fox = buildFoxCubRig({ fur: color, bell: state?.bellEquipped ?? false, scale: 0.72 });
+      rig = fox;
+    } else {
+      rig = buildOwlRig({ scale: 0.82 });
+    }
+    // Apparition a cote du joueur, decalee pour ne pas superposer les familiers.
+    const idx = familiarRuntimes.size;
+    const angle = idx * 2.1 + 0.6;
+    let sx = anchorX + Math.cos(angle) * 1.15;
+    let sz = anchorZ + Math.sin(angle) * 0.95;
+    if (!W.canStand(sx, sz, 0.26)) {
+      sx = anchorX;
+      sz = anchorZ;
+    }
+    const rt: FamiliarRuntime = {
+      uid: f.uid,
+      species: f.species,
+      rig,
+      fox,
+      x: sx,
+      z: sz,
+      facing: 0,
+      hop: 0,
+    };
+    scene.add(rig.group);
+    rig.group.position.set(sx, W.groundHeight(sx, sz), sz);
+    familiarRuntimes.set(f.uid, rt);
+    return rt;
+  };
+
+  const syncFamiliars = () => {
+    if (!state) return;
+    const active = activeFamiliars(state);
+    const activeUids = new Set(active.map((f) => f.uid));
+    for (const [uid, rt] of [...familiarRuntimes]) {
+      if (!activeUids.has(uid)) {
+        scene.remove(rt.rig.group);
+        familiarRuntimes.delete(uid);
+      }
+    }
+    for (const f of active) {
+      let rt = familiarRuntimes.get(f.uid);
+      if (!rt) rt = createFamiliarRuntime(f);
+      if (rt.fox) {
+        rt.fox.setFur(familiarPelageColor(f));
+        rt.fox.setBell(state.bellEquipped && state.bellOwned);
+      }
+    }
+  };
+
+  const refreshAll = () => {
+    ui.refresh();
+    syncMarkers();
+    syncFamiliars();
+  };
+
+  /** Empreinte de l'etat a sauvegarder : tout sauf le temps de jeu, qui s'incremente a chaque image. */
+  const snapshotOfState = (s: GameState): string => {
+    const copy: Record<string, unknown> = { ...s };
+    delete copy.playtime;
+    return JSON.stringify(copy);
+  };
+
+  /**
+   * Sauvegarde conditionnelle : rien n'est ecrit si l'etat n'a pas change depuis
+   * la derniere sauvegarde (position, inventaire, quetes, familiers, kobans, XP...).
+   * `force` n'est utilise que par le bouton « Sauvegarder » du menu Parametres.
+   */
+  const save = (force = false): boolean => {
+    if (!state || resetting) return false;
+    const snapshot = snapshotOfState(state);
+    if (!force && snapshot === lastSavedSnapshot) return false;
+    if (!saveGame(state)) return false;
+    lastSavedSnapshot = snapshot;
+    lastSavedAt = Date.now();
+    lastSaveKind = force ? "manual" : "auto";
+    saveWrites += 1;
+    ui.saveStatusChanged();
+    return true;
+  };
+
+  const notifyReadyQuests = (ready: QuestId[]) => {
+    for (const id of ready) {
+      const def = QUESTS[id];
+      ui.toast(`Objectif terminé : « ${def.title} » — retournez voir ${def.giverName}.`);
+    }
+  };
+
+  // --- Actions de jeu ---
+  const gatherHerb = (i: number) => {
+    if (!state || state.flags[`herb_${i}`]) return;
+    state.flags[`herb_${i}`] = 1;
+    addItem(state, "herbe", 1);
+    herbRigs[i].setAvailable(false);
+    ui.toast("+1 Herbe-lune");
+    notifyReadyQuests(refreshQuests(state));
+    refreshAll();
+    save();
+  };
+
+  const gatherBerries = (i: number) => {
+    if (!state) return;
+    const left = state.flags[`bush_${i}`] ?? 0;
+    if (left <= 0) return;
+    const taken = Math.min(2, left);
+    state.flags[`bush_${i}`] = left - taken;
+    addItem(state, "baie", taken);
+    bushRigs[i].setBerries(left - taken);
+    ui.toast(`+${taken} Baie(s) de renard`);
+    refreshAll();
+    save();
+  };
+
+  const offerBerry = (species: "renardeau" | "hibou") => {
+    if (!state) return;
+    const def = FAMILIAR_SPECIES[species];
+    if (state.flags[`${species}_tamed`]) return;
+    const key = `baies_${species}`;
+    const offered = state.flags[key] ?? 0;
+    if (offered >= def.foodNeeded) return;
+    if (itemCount(state, def.food) <= 0) {
+      ui.toast("Il vous faut une Baie de renard : cueillez-en sur les buissons du bois ou achetez-en chez Kenta.");
+      return;
+    }
+    removeItem(state, def.food, 1);
+    state.flags[key] = offered + 1;
+    const now = state.flags[key];
+    const wildRig = species === "renardeau" ? renardeauRig : hibouRig;
+    wildRig.update(0.01, true, 1.6);
+    if (now >= def.foodNeeded) {
+      addFamiliar(state, species);
+      wildRig.group.visible = false;
+      if (species === "renardeau") {
+        ui.banner("Nouveau familier !", "Le Renardeau des brumes vous suit désormais. Utilisez le bouton Familier (R).");
+      } else {
+        ui.banner("Nouveau familier !", "Le Hibou-lanterne vous accompagne à son tour.");
+      }
+      notifyReadyQuests(refreshQuests(state));
+    } else {
+      ui.toast(`Le ${def.shortName} grignote la baie… (${now}/${def.foodNeeded})`);
+    }
+    refreshAll();
+    save();
+  };
+
+  const lightLanternNow = (i: number) => {
+    if (!state || state.flags[`lantern_${i}`]) return;
+    state.flags[`lantern_${i}`] = 1;
+    setLanternLit(i, true);
+    ui.toast(`Lanternes rallumées : ${Math.min(LANTERNS_TOTAL, countFlagLocal("lantern", LANTERNS_TOTAL))}/${LANTERNS_TOTAL}`);
+    notifyReadyQuests(refreshQuests(state));
+    refreshAll();
+    save();
+  };
+
+  const countFlagLocal = (prefix: string, total: number): number => {
+    if (!state) return 0;
+    let n = 0;
+    for (let i = 0; i < total; i += 1) if (state.flags[`${prefix}_${i}`]) n += 1;
+    return n;
+  };
+
+  const lightBrazierNow = (i: number) => {
+    if (!state || state.flags[`brazier_${i}`]) return;
+    state.flags[`brazier_${i}`] = 1;
+    brazierRigs[i].setLit(true);
+    ui.toast(`Braseros éveillés : ${Math.min(BRAZIERS_TOTAL, countFlagLocal("brazier", BRAZIERS_TOTAL))}/${BRAZIERS_TOTAL}`);
+    notifyReadyQuests(refreshQuests(state));
+    refreshAll();
+    save();
+  };
+
+  // --- Orbes de feu-follet ---
+  const orbs: Orb[] = [];
+  const orbGeo = new THREE.SphereGeometry(0.13, 10, 8);
+  const orbMat = new THREE.MeshBasicMaterial({ color: "#ffe9a8" });
+  const spawnOrb = (from: THREE.Vector3, to: THREE.Vector3, dur: number, onArrive: () => void) => {
+    const mesh = new THREE.Mesh(orbGeo, orbMat);
+    mesh.position.copy(from);
+    const glow = createGlowSprite(1.35);
+    mesh.add(glow);
+    scene.add(mesh);
+    orbs.push({ mesh, glow, from: from.clone(), to: to.clone(), t: 0, dur, onArrive });
+  };
+
+  const nearestUnlitLantern = (exclude: number, range: number): number => {
+    if (!state || !playerRig) return -1;
+    const px = state.player.x;
+    const pz = state.player.z;
+    let best = -1;
+    let bestDist = range;
+    W.QUEST_LANTERNS.forEach((pos, i) => {
+      if (i === exclude) return;
+      if (state!.flags[`lantern_${i}`]) return;
+      const d = Math.hypot(pos.x - px, pos.z - pz);
+      if (d < bestDist) {
+        bestDist = d;
+        best = i;
+      }
+    });
+    return best;
+  };
+
+  const castSpellAtLantern = (i: number) => {
+    if (!state || !playerRig || spellCooldown > 0) return;
+    if (state.flags[`lantern_${i}`]) return;
+    const pos = W.QUEST_LANTERNS[i];
+    spellCooldown = SPELL_COOLDOWN;
+    const from = new THREE.Vector3(state.player.x, W.groundHeight(state.player.x, state.player.z) + 1.3, state.player.z);
+    const to = new THREE.Vector3(pos.x, 1.4, pos.z);
+    const dur = Math.max(0.18, Math.hypot(to.x - from.x, to.z - from.z) / 13);
+    spawnOrb(from, to, dur, () => lightLanternNow(i));
+    refreshAll();
+  };
+
+  const castSpell = () => {
+    if (!state || mode !== "playing" || ui.anyOverlayOpen()) return;
+    if (spellCooldown > 0) return;
+    const target = nearestUnlitLantern(-1, SPELL_RANGE);
+    if (target >= 0) {
+      castSpellAtLantern(target);
+      return;
+    }
+    // Petit feu-follet gratuit pour le plaisir (aucune cible a portee).
+    spellCooldown = SPELL_COOLDOWN;
+    const from = new THREE.Vector3(state.player.x, W.groundHeight(state.player.x, state.player.z) + 1.2, state.player.z);
+    const dirX = Math.sin(playerFacing);
+    const dirZ = Math.cos(playerFacing);
+    const to = new THREE.Vector3(from.x + dirX * 3.2, 1.1, from.z + dirZ * 3.2);
+    spawnOrb(from, to, 0.42, () => undefined);
+    ui.toast("Aucune lanterne éteinte à portée.");
+  };
+
+  const nearestUnlitBrazier = (range: number): number => {
+    if (!state) return -1;
+    const px = state.player.x;
+    const pz = state.player.z;
+    let best = -1;
+    let bestDist = range;
+    W.BRAZIERS.forEach((pos, i) => {
+      if (state!.flags[`brazier_${i}`]) return;
+      const d = Math.hypot(pos.x - px, pos.z - pz);
+      if (d < bestDist) {
+        bestDist = d;
+        best = i;
+      }
+    });
+    return best;
+  };
+
+  const castFamiliarAtBrazier = (i: number) => {
+    if (!state || !playerRig) return;
+    if (state.flags[`brazier_${i}`]) return;
+    const active = activeFamiliars(state);
+    if (active.length === 0) {
+      ui.toast("Il vous faut un familier actif pour éveiller ce brasero.");
+      return;
+    }
+    if (familiarCooldown > 0) return;
+    const rt = familiarRuntimes.get(active[0].uid);
+    if (!rt) return;
+    famCooldownMax = state.bellEquipped && state.bellOwned ? FAMILIAR_COOLDOWN_BELL : FAMILIAR_COOLDOWN;
+    familiarCooldown = famCooldownMax;
+    const pos = W.BRAZIERS[i];
+    const from = new THREE.Vector3(rt.x, W.groundHeight(rt.x, rt.z) + 0.7, rt.z);
+    const to = new THREE.Vector3(pos.x, W.SANCTUARY_PLATFORM.height + 1.4, pos.z);
+    const dur = Math.max(0.22, Math.hypot(to.x - from.x, to.z - from.z) / 12);
+    rt.hop = 0.5;
+    spawnOrb(from, to, dur, () => lightBrazierNow(i));
+    refreshAll();
+  };
+
+  const familiarAbility = () => {
+    if (!state || mode !== "playing" || ui.anyOverlayOpen()) return;
+    const active = activeFamiliars(state);
+    if (active.length === 0) {
+      ui.toast("Aucun familier actif : apprivoisez le renardeau dans le Bois du Grand Renard.");
+      return;
+    }
+    if (familiarCooldown > 0) return;
+    const target = nearestUnlitBrazier(FAMILIAR_RANGE);
+    if (target >= 0) {
+      castFamiliarAtBrazier(target);
+      return;
+    }
+    const rt = familiarRuntimes.get(active[0].uid);
+    if (rt) rt.hop = 0.5;
+    ui.toast(state.quests.q4 === "active" ? "Approchez-vous d'un brasero éteint du sanctuaire." : "Votre familier pétille de joie !");
+  };
+
+  // --- Interactions ---
+  const findApproach = (t: { x: number; z: number }, range: number): { x: number; z: number } | null => {
+    if (!state) return null;
+    const baseAng = Math.atan2(state.player.z - t.z, state.player.x - t.x);
+    for (let d = range * 0.55; d <= range + 1.4; d += 0.35) {
+      for (let k = 0; k < 16; k += 1) {
+        const ang = baseAng + (k % 2 === 0 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 8);
+        const px = t.x + Math.cos(ang) * d;
+        const pz = t.z + Math.sin(ang) * d;
+        if (W.canStand(px, pz, 0.36)) return { x: px, z: pz };
+      }
+    }
+    return null;
+  };
+
+  const interactWith = (it: Interactable) => {
+    if (!state || !it.active()) return;
+    pendingInteract = null;
+    moveTarget = null;
+    it.act();
+  };
+
+  const nearestWithinRange = (): Interactable | null => {
+    if (!state) return null;
+    let best: Interactable | null = null;
+    let bestDist = Infinity;
+    for (const it of interactables) {
+      if (!it.active()) continue;
+      const d = Math.hypot(it.x - state.player.x, it.z - state.player.z);
+      if (d <= it.range && d < bestDist) {
+        bestDist = d;
+        best = it;
+      }
+    }
+    return best;
+  };
+
+  const doInteract = () => {
+    if (!state || mode !== "playing" || ui.anyOverlayOpen()) return;
+    const it = nearestWithinRange();
+    if (it) interactWith(it);
+    else if (pendingInteract) {
+      const target = interactableById.get(pendingInteract);
+      if (target) interactWith(target);
+    }
+  };
+
+  const handleTap = (clientX: number, clientY: number) => {
+    if (mode !== "playing" || !state || ui.anyOverlayOpen()) return;
+    const rect = renderer.domElement.getBoundingClientRect();
+    ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(ndc, cameraRig.camera);
+
+    // 1. Objet interactif ?
+    const roots: THREE.Object3D[] = [];
+    for (const it of interactables) {
+      if (it.active() && it.root) roots.push(it.root);
+    }
+    const hits = raycaster.intersectObjects(roots, true);
+    for (const hit of hits) {
+      let node: THREE.Object3D | null = hit.object;
+      while (node && !node.userData.interactId) node = node.parent;
+      if (node) {
+        const it = interactableById.get(node.userData.interactId as string);
+        if (!it || !it.active()) continue;
+        const dist = Math.hypot(it.x - state.player.x, it.z - state.player.z);
+        if (dist <= it.range) {
+          interactWith(it);
+          return;
+        }
+        const spot = findApproach(it, it.range);
+        if (spot) {
+          moveTarget = spot;
+          pendingInteract = it.id;
+          destMarker.set("target");
+          destMarker.sprite.position.set(spot.x, 1.2, spot.z);
+        }
+        return;
+      }
+    }
+
+    // 2. Deplacement au sol
+    raycaster.ray.intersectPlane(groundPlane, tmpPoint);
+    if (!tmpPoint) return;
+    const spot = W.nearestWalkable(tmpPoint.x, tmpPoint.z, 0.36, 3.2);
+    pendingInteract = null;
+    if (!spot) {
+      destMarker.set(null);
+      return;
+    }
+    moveTarget = spot;
+    destMarker.set("target");
+    destMarker.sprite.position.set(spot.x, 1.1, spot.z);
+    if (Math.hypot(spot.x - state.player.x, spot.z - state.player.z) < 0.2) moveTarget = null;
+  };
+
+  // --- Dialogues ---
+  const openDialogForNpc = (npcId: string) => {
+    if (!state) return;
+    dialogNpcId = npcId;
+    dialogNode = buildDialog(npcId, state);
+    ui.openDialog(dialogNode);
+  };
+
+  const showDialogNode = (node: DialogNode) => {
+    dialogNode = node;
+    ui.openDialog(node);
+    refreshAll();
+  };
+
+  const closeCurrentDialog = () => {
+    ui.closeDialog();
+    dialogNode = null;
+    refreshAll();
+  };
+
+  const handleDialogOption = (index: number) => {
+    if (!state || !dialogNode || !dialogNpcId) return;
+    const option = dialogNode.options[index];
+    if (!option) return;
+    const action = option.action;
+
+    if (action) {
+      switch (action.type) {
+        case "accept": {
+          if (acceptQuest(state, action.quest)) {
+            ui.toast(`Quête acceptée : « ${QUESTS[action.quest].title} »`);
+            refreshAll();
+            save();
+          }
+          break;
+        }
+        case "turnin": {
+          const reward = finishQuest(state, action.quest);
+          if (reward) {
+            const def = QUESTS[action.quest];
+            const bonus = reward.items.length ? ` · +${reward.items.map((it) => `${it.count} ${ITEMS[it.id].name}`).join(", ")}` : "";
+            ui.banner("Quête terminée !", `« ${def.title} » · +${reward.kobans} kobans · +${reward.xp} XP${bonus}`, 4200);
+            if (reward.leveledUp) {
+              window.setTimeout(() => ui.toast(`Niveau ${reward.newLevel} atteint !`), 900);
+            }
+            if (action.quest === "q4") {
+              window.setTimeout(
+                () => ui.banner("Aventure terminée !", "Le sanctuaire est éveillé et Vicus Kitsune est en paix. Vous pouvez continuer à explorer librement.", 5600),
+                4400,
+              );
+            }
+            refreshAll();
+            save();
+          }
+          break;
+        }
+        case "open_shop":
+        case "open_animalerie": {
+          // Le panneau remplace le dialogue : on ferme proprement (sinon un dialogue
+          // reste affiche sous le panneau sans gestionnaire actif).
+          const kind = action.type === "open_shop" ? "shop" : "animalerie";
+          ui.closeDialog();
+          dialogNode = null;
+          dialogNpcId = null;
+          ui.openPanel(kind);
+          refreshAll();
+          return;
+        }
+        case "close":
+          closeCurrentDialog();
+          return;
+      }
+    }
+
+    if (option.next) {
+      showDialogNode({ ...option.next, speakerId: dialogNpcId });
+    } else {
+      closeCurrentDialog();
+    }
+  };
+
+  // --- Boutique / animalerie ---
+  const buyItem = (kind: "baie" | "grelot") => {
+    if (!state) return;
+    if (kind === "baie") {
+      if (state.kobans < SHOP_BAIE_PRICE) return;
+      state.kobans -= SHOP_BAIE_PRICE;
+      addItem(state, "baie", 1);
+      ui.toast("+1 Baie de renard");
+    } else if (kind === "grelot") {
+      if (state.bellOwned || state.kobans < SHOP_BELL_PRICE) return;
+      state.kobans -= SHOP_BELL_PRICE;
+      state.bellOwned = true;
+      state.bellEquipped = true;
+      ui.toast("Collier à grelot acheté : équipé sur votre familier.");
+    }
+    refreshAll();
+    save();
+  };
+
+  // --- Demarrage / reprise ---
+  const enterPlaying = (immediate: boolean) => {
+    if (!state) return;
+    mode = "playing";
+    previewStage.setCharacter(null);
+    previewRig = null;
+    if (playerRig) scene.remove(playerRig.group);
+    playerRig = buildPlayerRig(state.character);
+    playerFacing = state.player.facing;
+    playerRig.group.position.set(state.player.x, W.groundHeight(state.player.x, state.player.z), state.player.z);
+    playerRig.group.rotation.y = playerFacing;
+    scene.add(playerRig.group);
+    cameraRig.setAutoRotate(false);
+    cameraRig.setAzimuth(Math.PI / 4);
+    cameraRig.setZoom(1);
+    cameraRig.follow(state.player.x, W.groundHeight(state.player.x, state.player.z), state.player.z, immediate);
+    applyWorldFromState();
+    syncFamiliars();
+    ui.hideCreation();
+    ui.showHud(true);
+    refreshAll();
+    startLoop();
+  };
+
+  const startNewGame = (char: CharacterInfo) => {
+    state = createInitialState(char);
+    enterPlaying(true);
+    save();
+    // Message de bienvenue sans minuterie : reste jusqu'a validation explicite du bouton.
+    ui.showWelcome(
+      "Bienvenue à Vicus Kitsune",
+      "Touchez le sol pour marcher. L'Ancienne Sayuri vous attend près de la pagode.",
+      "Commencer",
+    );
+  };
+
+  const continueSavedGame = () => {
+    const loaded = loadGame();
+    if (!loaded) {
+      // Sauvegarde disparue ou illisible depuis l'affichage de l'ecran de creation.
+      ui.setContinueAvailable(false);
+      return;
+    }
+    state = loaded;
+    // L'etat charge fait reference : aucune reecriture tant que rien ne change.
+    lastSavedSnapshot = snapshotOfState(state);
+    lastSavedAt = savedAtOf() ?? Date.now();
+    lastSaveKind = "auto";
+    enterPlaying(true);
+    ui.toast("Partie restaurée.");
+  };
+
+  // --- Boucle de jeu ---
+  const handleHotkeys = () => {
+    if (mode !== "playing" || !state) {
+      controls.flushPresses();
+      return;
+    }
+    if (ui.welcomeOpen()) {
+      // Le message de bienvenue attend sa validation : aucune commande de jeu.
+      controls.flushPresses();
+      return;
+    }
+    if (ui.dialogOpen()) {
+      if (controls.consumePress("Escape")) closeCurrentDialog();
+      controls.flushPresses();
+      return;
+    }
+    if (ui.panelOpen()) {
+      if (controls.consumePress("Escape")) ui.closePanel();
+      controls.flushPresses();
+      return;
+    }
+    if (controls.consumePress("Space") || controls.consumePress("Enter")) doInteract();
+    if (controls.consumePress("KeyF")) castSpell();
+    if (controls.consumePress("KeyR")) familiarAbility();
+    if (controls.consumePress("KeyJ")) ui.openPanel("journal");
+    if (controls.consumePress("KeyI")) ui.openPanel("bag");
+    if (controls.consumePress("KeyC")) ui.openPanel("familiars");
+    if (controls.consumePress("KeyP")) ui.openPanel("settings");
+    if (controls.consumePress("KeyQ")) cameraRig.rotate(-1);
+    if (controls.consumePress("KeyE")) cameraRig.rotate(1);
+  };
+
+  const stepPlayer = (dt: number) => {
+    if (!state || !playerRig) return { moving: false, speed: 0 };
+    const px = state.player.x;
+    const pz = state.player.z;
+
+    // Clavier (relatif a la camera)
+    let kx = 0;
+    let kz = 0;
+    if (controls.isDown("KeyW") || controls.isDown("ArrowUp")) kz += 1;
+    if (controls.isDown("KeyS") || controls.isDown("ArrowDown")) kz -= 1;
+    if (controls.isDown("KeyD") || controls.isDown("ArrowRight")) kx += 1;
+    if (controls.isDown("KeyA") || controls.isDown("ArrowLeft")) kx -= 1;
+
+    let dirX = 0;
+    let dirZ = 0;
+    if (kx !== 0 || kz !== 0) {
+      const fwd = cameraRig.groundForward();
+      const right = cameraRig.groundRight();
+      dirX = fwd.x * kz + right.x * kx;
+      dirZ = fwd.z * kz + right.z * kx;
+      const len = Math.hypot(dirX, dirZ) || 1;
+      dirX /= len;
+      dirZ /= len;
+      moveTarget = null;
+      pendingInteract = null;
+      destMarker.set(null);
+    } else if (moveTarget) {
+      const dx = moveTarget.x - px;
+      const dz = moveTarget.z - pz;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 0.1) {
+        moveTarget = null;
+        destMarker.set(null);
+        // Arrive au point d'approche : on declenche l'interaction en attente si la cible est a portee.
+        if (pendingInteract) {
+          const id = pendingInteract;
+          pendingInteract = null;
+          const it = interactableById.get(id);
+          if (it && it.active() && Math.hypot(it.x - px, it.z - pz) <= it.range) interactWith(it);
+        }
+      } else {
+        dirX = dx / dist;
+        dirZ = dz / dist;
+      }
+    }
+
+    if (dirX === 0 && dirZ === 0) {
+      return { moving: false, speed: 0 };
+    }
+
+    const step = PLAYER_SPEED * dt;
+    let nx = px + dirX * step;
+    let nz = pz + dirZ * step;
+    if (W.canStand(nx, nz, 0.36)) {
+      state.player.x = nx;
+      state.player.z = nz;
+    } else if (W.canStand(nx, pz, 0.36)) {
+      state.player.x = nx;
+    } else if (W.canStand(px, nz, 0.36)) {
+      state.player.z = nz;
+    } else {
+      // Bloque : on abandonne la destination et l'interaction en attente.
+      if (moveTarget) {
+        moveTarget = null;
+        destMarker.set(null);
+      }
+      pendingInteract = null;
+      return { moving: false, speed: 0 };
+    }
+
+    const targetFacing = Math.atan2(dirX, dirZ);
+    playerFacing += shortAngle(playerFacing, targetFacing) * Math.min(1, dt * 14);
+    state.player.facing = playerFacing;
+
+    // Interaction en attente (deplacement automatique vers une cible)
+    if (pendingInteract) {
+      const it = interactableById.get(pendingInteract);
+      if (!it || !it.active()) {
+        pendingInteract = null;
+        moveTarget = null;
+        destMarker.set(null);
+      } else {
+        const d = Math.hypot(it.x - state.player.x, it.z - state.player.z);
+        if (d <= it.range) {
+          const id = pendingInteract;
+          pendingInteract = null;
+          moveTarget = null;
+          destMarker.set(null);
+          const target = interactableById.get(id);
+          if (target) interactWith(target);
+        }
+      }
+    }
+
+    return { moving: true, speed: 1 };
+  };
+
+  const stepFamiliars = (dt: number) => {
+    if (!state) return;
+    const active = activeFamiliars(state);
+    const px = state.player.x;
+    const pz = state.player.z;
+    const fx = Math.sin(playerFacing);
+    const fz = Math.cos(playerFacing);
+    active.forEach((f, idx) => {
+      const rt = familiarRuntimes.get(f.uid);
+      if (!rt) return;
+      const side = idx % 2 === 0 ? 1 : -1;
+      const back = 1.35 + idx * 0.5;
+      const tx = px - fx * back + fz * side * 0.72;
+      const tz = pz - fz * back - fx * side * 0.72;
+      const dx = tx - rt.x;
+      const dz = tz - rt.z;
+      const dist = Math.hypot(dx, dz);
+      let moving = false;
+      if (rt.hop > 0) rt.hop = Math.max(0, rt.hop - dt);
+      if (dist > 0.45) {
+        const speed = Math.min(11, 4.2 + dist * 2.6);
+        const step = Math.min(dist, speed * dt);
+        const nx = rt.x + (dx / dist) * step;
+        const nz = rt.z + (dz / dist) * step;
+        if (W.canStand(nx, nz, 0.26)) {
+          rt.x = nx;
+          rt.z = nz;
+        } else if (W.canStand(nx, rt.z, 0.26)) {
+          rt.x = nx;
+        } else if (W.canStand(rt.x, nz, 0.26)) {
+          rt.z = nz;
+        }
+        const tf = Math.atan2(dx, dz);
+        rt.facing += shortAngle(rt.facing, tf) * Math.min(1, dt * 12);
+        moving = true;
+      } else if (dist > 0.01) {
+        const tf = Math.atan2(px - rt.x, pz - rt.z);
+        rt.facing += shortAngle(rt.facing, tf) * Math.min(1, dt * 4);
+      }
+      const y = W.groundHeight(rt.x, rt.z) + (rt.hop > 0 ? Math.sin((rt.hop / 0.5) * Math.PI) * 0.45 : 0);
+      rt.rig.group.position.set(rt.x, y, rt.z);
+      rt.rig.group.rotation.y = rt.facing;
+      rt.rig.update(dt, moving, 1.1);
+    });
+  };
+
+  const stepOrbs = (dt: number) => {
+    for (let i = orbs.length - 1; i >= 0; i -= 1) {
+      const orb = orbs[i];
+      orb.t += dt / orb.dur;
+      const t = Math.min(1, orb.t);
+      orb.mesh.position.lerpVectors(orb.from, orb.to, t);
+      orb.mesh.position.y += Math.sin(Math.PI * t) * 0.5;
+      orb.glow.scale.setScalar(1.35 + Math.sin(t * Math.PI * 4) * 0.25);
+      if (orb.t >= 1) {
+        scene.remove(orb.mesh);
+        orbs.splice(i, 1);
+        orb.onArrive();
+      }
+    }
+  };
+
+  const stepMarkers = (dt: number) => {
+    const bob = Math.sin(elapsed * 2.6) * 0.07;
+    for (const npc of npcs) npc.marker.sprite.position.y = 2.55 * (npc.def.scale ?? 0.96) + bob;
+    for (const m of lanternMarkers) m.sprite.position.y = 2.75 + bob;
+    for (const m of herbMarkers) m.sprite.position.y = 1.15 + bob * 0.6;
+    for (const m of brazierMarkers) m.sprite.position.y = 2.35 + bob;
+    renardeauMarker.sprite.position.y = 1.75 + bob * 0.6;
+    hibouMarker.sprite.position.y = 1.2 + bob * 0.6;
+    if (destMarker.sprite.visible) {
+      const pulse = 0.62 + Math.sin(elapsed * 6) * 0.08;
+      destMarker.sprite.scale.set(pulse, pulse, 1);
+    }
+    // Halo de lumiere qui pulse
+    const glowPulse = 1 + Math.sin(elapsed * 5.2) * 0.08;
+    for (let i = 0; i < lanternRigs.length; i += 1) {
+      if (lanternRigs[i].glow.visible) lanternRigs[i].glow.scale.setScalar(2.2 * glowPulse);
+    }
+    for (let i = 0; i < brazierRigs.length; i += 1) {
+      if (brazierRigs[i].glow.visible) brazierRigs[i].glow.scale.setScalar(2.8 * glowPulse);
+    }
+    void dt;
+  };
+
+  // La boucle d'animation ne tourne qu'en jeu : l'ecran de creation ne dessine
+  // que sur changement (voir renderCreation) et ne consomme rien au repos.
+  const update = (dt: number) => {
+    if (mode !== "playing" || !state) {
+      controls.flushPresses();
+      return;
+    }
+    elapsed += dt;
+    engravingShared.uTime.value += dt;
+    state.playtime += dt;
+
+    handleHotkeys();
+
+    spellCooldown = Math.max(0, spellCooldown - dt);
+    familiarCooldown = Math.max(0, familiarCooldown - dt);
+
+    let stepResult = { moving: false, speed: 0 };
+    if (!ui.anyOverlayOpen()) {
+      stepResult = stepPlayer(dt);
+    }
+    const moving = stepResult.moving;
+
+    if (playerRig) {
+      const y = W.groundHeight(state.player.x, state.player.z);
+      playerRig.group.position.set(state.player.x, y, state.player.z);
+      playerRig.group.rotation.y = playerFacing;
+      playerRig.update(dt, moving, 1);
+    }
+    for (const npc of npcs) npc.rig.update(dt, false);
+    if (renardeauRig.group.visible) renardeauRig.update(dt, false);
+    if (hibouRig.group.visible) hibouRig.update(dt, false);
+
+    stepFamiliars(dt);
+    stepOrbs(dt);
+    stepMarkers(dt);
+
+    // Invite d'interaction
+    const prevPrompt = currentPrompt;
+    const prevNearest = nearestInteractable;
+    nearestInteractable = ui.anyOverlayOpen() ? null : nearestWithinRange();
+    currentPrompt = nearestInteractable ? nearestInteractable.label() : null;
+    if (currentPrompt !== prevPrompt || nearestInteractable !== prevNearest) ui.refresh();
+
+    cameraRig.follow(state.player.x, W.groundHeight(state.player.x, state.player.z), state.player.z);
+    cameraRig.update(dt);
+
+    // Sauvegarde automatique periodique : n'ecrit que si l'etat a change depuis la derniere ecriture.
+    saveTimer += dt;
+    if (saveTimer > 5) {
+      saveTimer = 0;
+      save();
+    }
+
+    renderer.render(scene, cameraRig.camera);
+  };
+
+  let stopLoop: (() => void) | null = null;
+  const startLoop = () => {
+    if (stopLoop || mode !== "playing") return;
+    stopLoop = createLoop(renderer, update);
+  };
+
+  // --- Rendu de l'ecran de creation (a la demande uniquement) ---
+  /** Rectangle laisse libre par le panneau de creation, en pixels CSS du conteneur. */
+  const previewFreeRect = () => {
+    const cr = container.getBoundingClientRect();
+    const w = container.clientWidth;
+    const h = container.clientHeight;
+    const pr = creationPanel?.getBoundingClientRect();
+    if (pr && pr.width > 0 && pr.height > 0) {
+      const top = pr.top - cr.top;
+      // Tablette / portrait : panneau pleine largeur en bas, le personnage occupe la bande au-dessus.
+      if (pr.width > w * 0.8 && top > h * 0.2) {
+        return { left: 0, top: 0, right: w, bottom: Math.max(0, top - 8) };
+      }
+      // Bureau : panneau a gauche, le personnage occupe la zone a droite.
+      return { left: Math.min(w, pr.right - cr.left + 8), top: 0, right: w, bottom: h };
+    }
+    return { left: 0, top: 0, right: w, bottom: h };
+  };
+
+  const renderCreation = () => {
+    if (mode !== "creation" || !previewRig) return;
+    previewStage.frame(previewFreeRect(), container.clientWidth, container.clientHeight);
+    renderer.render(previewStage.scene, previewStage.camera);
+    previewRenders += 1;
+  };
+
+  /** Inclinaison maximale de l'apercu : +/- 30 degres, par pas de 15 degres. */
+  const TILT_MAX = Math.PI / 6;
+  const clampTilt = (value: number) => Math.max(-TILT_MAX, Math.min(TILT_MAX, value));
+
+  /** Rotation demandee par le joueur : rendu unique, aucun rendu continu ensuite. */
+  const rotatePreview = (delta: number) => {
+    if (mode !== "creation" || !previewRig) return;
+    previewStage.setYaw(previewStage.getYaw() + delta);
+    renderCreation();
+  };
+
+  /** Inclinaison avant/arriere demandee par le joueur : rendu unique, borne a +/- 30 degres. */
+  const tiltPreview = (delta: number) => {
+    if (mode !== "creation" || !previewRig) return;
+    previewStage.setPitch(clampTilt(previewStage.getPitch() + delta));
+    renderCreation();
+  };
+
+  // Glisser a la souris ou au doigt sur la zone d'apercu : horizontal = pivoter,
+  // vertical = incliner (tirer le haut du personnage vers soi le bascule vers l'avant).
+  // Un seul pointeur suivi a la fois (un second doigt est ignore).
+  let dragPointerId: number | null = null;
+  let dragLastX = 0;
+  let dragLastY = 0;
+  renderer.domElement.addEventListener("pointerdown", (event) => {
+    if (mode !== "creation" || !ui.creationOpen()) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    if (dragPointerId !== null) return;
+    dragPointerId = event.pointerId;
+    dragLastX = event.clientX;
+    dragLastY = event.clientY;
+    renderer.domElement.setPointerCapture?.(event.pointerId);
+  });
+  renderer.domElement.addEventListener("pointermove", (event) => {
+    if (dragPointerId === null || event.pointerId !== dragPointerId) return;
+    const dx = event.clientX - dragLastX;
+    const dy = event.clientY - dragLastY;
+    dragLastX = event.clientX;
+    dragLastY = event.clientY;
+    if (dx === 0 && dy === 0) return;
+    if (mode !== "creation" || !previewRig) return;
+    if (dx !== 0) previewStage.setYaw(previewStage.getYaw() + dx * 0.012);
+    if (dy !== 0) previewStage.setPitch(clampTilt(previewStage.getPitch() + dy * 0.008));
+    renderCreation();
+  });
+  const endPreviewDrag = (event: PointerEvent) => {
+    if (dragPointerId === null || event.pointerId !== dragPointerId) return;
+    dragPointerId = null;
+  };
+  renderer.domElement.addEventListener("pointerup", endPreviewDrag);
+  renderer.domElement.addEventListener("pointercancel", endPreviewDrag);
+
+  // Clavier en creation : gauche/droite (ou Q/E) pour pivoter, haut/bas pour incliner.
+  window.addEventListener("keydown", (event) => {
+    if (mode !== "creation" || !ui.creationOpen()) return;
+    const tag = (event.target as HTMLElement | null)?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    let yawDelta = 0;
+    let pitchDelta = 0;
+    if (event.code === "ArrowLeft" || event.code === "KeyQ") yawDelta = -Math.PI / 12;
+    else if (event.code === "ArrowRight" || event.code === "KeyE") yawDelta = Math.PI / 12;
+    else if (event.code === "ArrowUp") pitchDelta = -Math.PI / 12;
+    else if (event.code === "ArrowDown") pitchDelta = Math.PI / 12;
+    if (yawDelta === 0 && pitchDelta === 0) return;
+    event.preventDefault();
+    if (yawDelta !== 0) previewStage.setYaw(previewStage.getYaw() + yawDelta);
+    if (pitchDelta !== 0) previewStage.setPitch(clampTilt(previewStage.getPitch() + pitchDelta));
+    renderCreation();
+  });
+
+  const onResize = () => {
+    const w = container.clientWidth;
+    const h = container.clientHeight;
+    renderer.setSize(w, h);
+    engravingShared.uPixelRatio.value = renderer.getPixelRatio();
+    cameraRig.setViewport(w, h);
+    renderCreation();
+  };
+  window.addEventListener("resize", onResize);
+  onResize();
+  renderer.domElement.addEventListener("webglcontextlost", (event) => event.preventDefault());
+  renderer.domElement.addEventListener("webglcontextrestored", onResize);
+
+  window.addEventListener("pagehide", () => {
+    if (state && mode === "playing" && !resetting) save();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden" && state && mode === "playing" && !resetting) save();
+    if (document.visibilityState === "visible" && mode === "creation") renderCreation();
+  });
+
+  // --- Branchement UI ---
+  ui.bind({
+    getState: () => state,
+    previewCharacter: (char) => setPreview(char),
+    rotatePreview: (delta) => rotatePreview(delta),
+    tiltPreview: (delta) => tiltPreview(delta),
+    startGame: (char) => startNewGame(char),
+    continueGame: () => continueSavedGame(),
+    interact: () => doInteract(),
+    castSpell: () => castSpell(),
+    familiarAbility: () => familiarAbility(),
+    rotateCamera: (dir) => cameraRig.rotate(dir),
+    zoomCamera: (factor) => cameraRig.zoomBy(factor),
+    dialogOption: (index) => handleDialogOption(index),
+    buyItem: (kind) => buyItem(kind),
+    toggleFamiliar: (uid) => {
+      if (!state) return;
+      const f = state.familiars.find((x) => x.uid === uid);
+      if (!f) return;
+      if (setFamiliarActive(state, uid, !f.active)) {
+        ui.toast(f.active ? `${f.name} vous accompagne désormais.` : `${f.name} reste à l'animalerie.`);
+        refreshAll();
+        save();
+      }
+    },
+    cyclePelage: (uid) => {
+      if (!state) return;
+      if (cyclePelage(state, uid)) {
+        ui.toast("Nouveau pelage ! (changement gratuit)");
+        refreshAll();
+        save();
+      }
+    },
+    sellFamiliar: (uid) => {
+      if (!state) return;
+      if (sellFamiliarState(state, uid)) {
+        ui.toast(`Familier vendu : +${FAMILIAR_SELL_PRICE} kobans`);
+        refreshAll();
+        save();
+      }
+    },
+    resetGame: () => {
+      resetting = true;
+      clearSave();
+      window.location.reload();
+    },
+    saveCurrentOutfit: () => {
+      if (!state) return;
+      const added = addWardrobeEntry(lookOfCharacter(state.character));
+      if (added) {
+        ui.toast(`${added.name} enregistrée dans la garde-robe.`);
+        ui.refresh();
+      } else {
+        ui.toast(`Garde-robe pleine (${MAX_WARDROBE} tenues) : supprimez-en une pour enregistrer.`);
+        ui.refresh();
+      }
+    },
+    wearOutfit: (look: OutfitLook) => {
+      if (!state || mode !== "playing") return;
+      state.character = applyLookToCharacter(state.character, look);
+      if (playerRig) scene.remove(playerRig.group);
+      playerRig = buildPlayerRig(state.character);
+      playerRig.group.position.set(state.player.x, W.groundHeight(state.player.x, state.player.z), state.player.z);
+      playerRig.group.rotation.y = playerFacing;
+      scene.add(playerRig.group);
+      ui.toast("Tenue portée !");
+      refreshAll();
+      save();
+    },
+    deleteOutfit: (id: string) => {
+      if (removeWardrobeEntry(id)) {
+        ui.toast("Tenue retirée de la garde-robe.");
+        ui.refresh();
+      }
+    },
+    welcomeAck: () => {
+      // Evite qu'un Entree/Space utilise pour valider ne declenche une action de jeu.
+      controls.flushPresses();
+    },
+    saveNow: () => {
+      const written = save(true);
+      ui.toast(written ? "Partie sauvegardée." : "Sauvegarde impossible.");
+    },
+    getSaveInfo: () => ({ savedAt: lastSavedAt, kind: lastSaveKind }),
+    getPrompt: () => currentPrompt,
+    getSpellReady: () => spellCooldown <= 0,
+    getFamiliarAbility: () => ({
+      has: state !== null && activeFamiliars(state).length > 0,
+      cooldownRatio: familiarCooldown > 0 ? familiarCooldown / Math.max(0.01, famCooldownMax) : 0,
+      target: nearestUnlitBrazier(FAMILIAR_RANGE) >= 0,
+    }),
+  });
+
+  // --- Ecran de creation ---
+  const saved = loadGame();
+  const initialChar: CharacterInfo = saved ? saved.character : characterFromPreset(PRESETS[0]);
+  ui.hideBoot();
+  // showCreation déclenche setPreview → rendu unique de l'aperçu (aucune boucle).
+  ui.showCreation(hasSave() && saved !== null, initialChar);
+
+  const debug = {
+    getState: () => state,
+    getMode: () => mode,
+    saveWrites: () => saveWrites,
+    saveInfo: () => ({ savedAt: lastSavedAt, kind: lastSaveKind }),
+    previewRenders: () => previewRenders,
+    previewYaw: () => previewStage.getYaw(),
+    setPreviewYaw: (yaw: number) => {
+      previewStage.setYaw(yaw);
+      renderCreation();
+    },
+    previewPitch: () => previewStage.getPitch(),
+    setPreviewPitch: (pitch: number) => {
+      previewStage.setPitch(clampTilt(pitch));
+      renderCreation();
+    },
+    wardrobe: () => loadWardrobe(),
+    previewStage,
+    teleport: (x: number, z: number) => {
+      if (!state) return false;
+      if (!W.canStand(x, z, 0.36)) return false;
+      state.player.x = x;
+      state.player.z = z;
+      cameraRig.follow(x, W.groundHeight(x, z), z, true);
+      return true;
+    },
+    interactWithId: (id: string) => {
+      const it = interactableById.get(id);
+      if (it && state) {
+        it.act();
+        return true;
+      }
+      return false;
+    },
+    interactables: () => interactables.map((it) => ({ id: it.id, x: it.x, z: it.z, active: it.active(), label: it.label() })),
+    project: (x: number, y: number, z: number) => {
+      const v = new THREE.Vector3(x, y, z).project(cameraRig.camera);
+      const rect = renderer.domElement.getBoundingClientRect();
+      return { x: rect.left + (v.x * 0.5 + 0.5) * rect.width, y: rect.top + (-v.y * 0.5 + 0.5) * rect.height };
+    },
+    castSpell,
+    familiarAbility,
+    cameraRig,
+    ui,
+  };
+
+  return { debug };
+}

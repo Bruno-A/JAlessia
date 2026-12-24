@@ -1,0 +1,9 @@
+# Texte : normalisation LF dans le dépôt et dans la copie de travail
+* text=auto eol=lf
+
+# Binaires hors LFS
+*.png binary
+*.glb binary
+
+# Captures de verification : stockees dans Git LFS (remote GitHub)
+docs/captures/** filter=lfs diff=lfs merge=lfs -text

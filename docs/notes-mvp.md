@@ -1,0 +1,727 @@
+# MVP « Jeu d'Alessia » — tranche verticale Vicus Kitsune
+
+## Lancer le jeu
+
+```powershell
+cd app
+npm install        # une seule fois (three, vite, typescript)
+npm run dev        # http://localhost:5173
+```
+
+Build de production : `npm run build` (fait `tsc --noEmit` puis `vite build` → `app/dist/`),
+aperçu du build : `npm run preview`.
+
+## Ce que contient la tranche verticale
+
+- **Personnage** : espèce Kitsune, classe Sorcier. 3 modèles prédéfinis (Akira, Kohaku, Yuki),
+  nom libre, 4 pelages, 4 robes ; aperçu 3D animé à la création.
+- **Monde** : village Vicus Kitsune (pagode, 5 maisons, étal de Kenta, kiosque de Tamako, monument,
+  torii, statues, lanternes, bambous, ~230 touffes d'herbe) + Bois du Grand Renard de l'autre côté
+  du pont (rivière, pont vermillon, herbes-lune, buissons de baies, terrier du renardeau, souche du hibou,
+  plateau du sanctuaire avec torii et 3 braseros). Caméra orthographique isométrique, rotation par paliers de 90°.
+- **Rendu gravure** : shader maison (`app/src/render/engraving/engraving.ts`) — contours à l'encre
+  (enveloppe inversée) + hachures en écran à 4 niveaux de ton + papier teinté + eau ondulée animée.
+  Tout est procédural (aucun modèle ni texture importé).
+- **Quêtes (4, jouables jusqu'au terme)** :
+  1. *Les lanternes éteintes* (Ancienne Sayuri) — rallumer 3 lanternes avec Feu-follet (F).
+  2. *Le remède de Hana* (Herboriste Hana) — cueillir 4 herbes-lune dans le bois après le pont.
+  3. *Le renardeau craintif* (Tamako) — apprivoiser le renardeau avec 3 baies de renard.
+  4. *L'éveil du sanctuaire* (Ancienne Sayuri) — éveiller 3 braseros avec le pouvoir du familier (R).
+- **Boucle familier** : apprivoiser (baies) → suit le personnage → animalerie de Tamako
+  (changer le pelage gratuitement, actif / inactif, vendre un inactif 12 kobans) → pouvoir en jeu (R).
+  Second familier optionnel : hibou-lanterne (2 baies).
+- **Économie** : kobans (récompenses de quêtes), étal de Kenta (baie 6 kobans, collier à grelot 15 kobans
+  qui accélère la recharge du pouvoir du familier), sac à 28 emplacements (grille visuelle),
+  herbes-lune et baies récoltables, buissons à 2 baies.
+- **XP / niveaux** : 5 paliers (0, 50, 130, 260, 450), affichés dans l'en-tête du HUD.
+- **Sauvegarde** : `localStorage` clé `alessia_save_v1`, écriture après chaque action, toutes les 5 s
+  et sur `pagehide` ; reprise via « Reprendre la partie » ; réinitialisation via Aide → Recommencer (double confirmation).
+- **Contrôles** : clic/tap sur le sol pour marcher, ZQSD/WASD/flèches, clic sur un habitant ou un objet
+  pour marcher jusqu'à lui puis interagir, Espace/Entrée (Interagir), F (Feu-follet), R (Familier),
+  J/I/C (Journal / Sac / Familiers), Q/E (rotation caméra), molette ou pincement à deux doigts (zoom).
+  Tous les boutons du HUD sont cliquables/tactiles ; aucune fonctionnalité ne dépend du survol.
+
+## Vérifications réelles effectuées (navigateur, 1280×720, serveur Vite de dev)
+
+- Création : préréglages, nom, pelage, robe → partie lancée avec le personnage choisi.
+- Déplacement au clic, collisions (contournement des PNJ, buissons, torii), traversée du pont à pied.
+- Les 4 quêtes de bout en bout, avec relevé d'état après chaque étape (kobans, XP, niveau, inventaire,
+  drapeaux de quête et d'objets) ; fin : « Toutes les quêtes sont terminées », Niv. 3, 147 kobans, 240 XP.
+- Boucle familier : 3 baies → renardeau suit → animalerie (pelage Argenté, inactif, actif, vente 12 kobans
+  du hibou apprivoisé) ; hibou (2 baies) apprivoisé puis vendu.
+- Boutique Kenta : achat du collier à grelot (15) et d'une baie (6), libellés mis à jour.
+- Panneaux Journal / Sac / Familiers / Aide ; Aide → Recommencer → écran de création sans sauvegarde.
+- Sauvegarde/reprise : rechargement du navigateur → « Reprendre la partie » restaure position, quêtes,
+  familier, inventaire, drapeaux.
+- Tablette et téléphone : rendu vérifié à 820×1180 et 390×844 (HUD adapté, XP masqué sous 520 px) ;
+  appui tactile et pincement simulés par événements `PointerEvent` (`pointerType: "touch"`).
+- Build de production : `npm run build` OK (TS 0 erreur), `dist/` servi par `vite preview` et chargé.
+
+### Défauts trouvés pendant le playtest et corrigés
+
+1. **Dialogue inopérant après l'ouverture de la boutique ou de l'animalerie** depuis un dialogue :
+   le panneau s'ouvrait, le dialogue restait affiché dessous sans gestionnaire actif.
+   → le dialogue est fermé proprement (`ui.closeDialog()`) avant d'ouvrir le panneau.
+2. **Interaction en attente** : en arrivant pile sur le point d'approche, l'interaction n'était pas déclenchée ;
+   en cas de blocage en route, elle restait pendante (Espace pouvait déclencher la cible à distance).
+   → déclenchement à l'arrivée si la cible est à portée, effacement si le déplacement est bloqué.
+3. **Appui clavier plus court qu'une image ignoré** (F, R, Espace sur une machine lente) :
+   → `consumePress()` dans `controls.ts` : chaque appui physique est mémorisé jusqu'à consommation.
+4. **`pagehide` re-sauvegardait après effacement de la sauvegarde** lors de « Recommencer » :
+   → drapeau `resetting` pour bloquer l'écriture pendant la réinitialisation.
+5. **« Reprendre la partie » sans effet** si la sauvegarde a disparu ou est illisible après l'affichage
+   de l'écran de création : → bouton masqué (`ui.setContinueAvailable(false)`), l'écran de création reste actif.
+
+### Écran de création : aperçu allégé (2026-12-23, après le MVP)
+
+L'écran de création faisait tourner le village en continu (caméra auto-rotative + rendu plein écran
+à chaque image). Refonte de ce seul écran :
+
+- **Scène d'aperçu dédiée** (`app/src/render/app/previewStage.ts`) : fond parchemin uni, le kitsune
+  seul, caméra orthographique cadrée sur sa silhouette (étendue réelle des sommets) et centrée dans
+  la zone libre laissée par le panneau (à droite sur bureau, bande supérieure sur tablette/portrait).
+- **Rendu à la demande** : la boucle d'animation (`createLoop`) ne démarre qu'à l'entrée en jeu ;
+  en création, un seul rendu est fait au chargement, puis uniquement au changement de préréglage,
+  de pelage ou de robe, au redimensionnement et au retour d'onglet. Personnage figé (aucune animation).
+- Le village, les quêtes, les personnages et le reste du jeu sont inchangés.
+
+Mesure CPU en Chrome headless 159 (`--headless=new`, 1280×720, `vite preview`, profil neuf, page en
+écran de création, échantillon 10 s après 7 s de stabilisation, machine 4 cœurs) :
+
+| Indicateur | Avant | Après |
+| --- | --- | --- |
+| Thread principal de la page (`Performance.getMetrics` → `TaskDuration`) | 1,198 s / 10 s (11,8 % d'un cœur) | 0,003 s / 10 s (0,0 %) |
+| Processus renderer + GPU (`Get-Process`, `TotalProcessorTime`) | 1,78 s / 11,9 s (15,0 % d'un cœur) | 0,20 s / 11,5 s (1,8 %) |
+| Rendus de l'aperçu en 10 s au repos (`previewRenders`) | boucle continue (~30 images/s) | 1 (aucun nouveau rendu) |
+
+Le total de l'instance Chrome (processus navigateur + services) reste dominé par l'activité de fond
+de Chrome headless, mesurée au même niveau sur une page vide (`about:blank` : ~37 % d'un cœur).
+
+Vérifié en headless : `previewRenders` passe de 1 à 2 (pelage « Nuit »), 3 (robe « Indigo »), 4 et 5
+(simulations 390×844 puis 820×1180) ; « Commencer l'aventure » repasse en mode `playing`, le
+personnage créé (pelage/robe choisis) apparaît dans le village et la scène se rend de nouveau.
+Non vérifié : confort de jeu sur GPU logiciel, et le rendu de la version dev (`npm run dev`) — seule
+la version de production (`npm run build` + `vite preview`) a été mesurée.
+
+### Message de bienvenue : validation explicite (2026-12-23, après le MVP)
+
+Le message de bienvenue du début de partie (« Bienvenue à Vicus Kitsune », auparavant un `ui.banner`
+effacé au bout de 4,6 s) reste désormais affiché jusqu'à une validation explicite :
+
+- **Carte modale** `#welcome-layer` (voile sombre + carte parchemin) avec un bouton « Commencer »
+  (50 px de haut, pleine largeur de la carte) ; `aria-modal`, titre et texte liés, focus placé sur le
+  bouton à l'affichage, `#hud` rendu `inert` pendant l'attente.
+- **Validation uniquement par le bouton** : clic, appui tactile, ou Entrée/Espace quand il a le focus.
+  Un clic sur le voile ou sur le sol, une touche de déplacement (W, flèches), J/I/C/Espace/F/R et même
+  un clic sur un bouton du HUD ne ferment pas le message ; `openPanel` et `openDialog` sont bloqués
+  tant qu'il est ouvert (`welcomeOpen()` entre dans `anyOverlayOpen()`).
+- **Le jeu attend** cette validation : déplacement, interaction, sort et familier sont suspendus
+  (`handleHotkeys` sort tôt, `stepPlayer` sauté) ; le village continue simplement son rendu derrière
+  le voile. Après validation, `controls.flushPresses()` évite qu'un Entrée/Space de validation ne
+  déclenche une action de jeu.
+- Les bandeaux transitoires (`ui.banner` : nouveau familier, quête terminée, fin d'aventure)
+  gardent leur minuterie et leur style (non modifiés). « Reprendre la partie » n'affiche pas le
+  message.
+- Fichiers : `app/index.html` (`#welcome-layer`), `app/src/style.css` (`.welcome-*`),
+  `app/src/ui/ui.ts` (`showWelcome`/`hideWelcome`/`welcomeOpen`, `welcomeAck`),
+  `app/src/game.ts` (`startNewGame`, `handleHotkeys`, `ui.bind`).
+
+Vérifié en Chrome headless 159 (`--headless=new`, build de production servi en `vite preview` sur
+127.0.0.1:5180, pilotage CDP, viewport 1280×720 puis 390×844 et 820×1180) :
+
+- Message affiché après « Commencer l'aventure » (titre, texte, bouton, focus sur le bouton) ;
+  toujours ouvert et visible après 10,3 s puis 13,5 s d'attente (ancien délai : 4,6 s).
+- Refus des validations implicites : clics souris sur le sol, dans le coin HUD et sur le voile ;
+  touche W maintenue 0,7 s ; touche J ; clic forcé sur le bouton Journal ; touche F → message
+  toujours ouvert, position du joueur inchangée (0 ; 6,5), aucun panneau ouvert.
+- Validation réelle : clic souris sur « Commencer » → message fermé, couche masquée, aucun
+  panneau/dialogue ; W déplace alors le personnage (3,88 u). Validation clavier Entrée → message
+  fermé, aucun dialogue déclenché, position inchangée. Validation tactile (390×844) → message fermé.
+- Lisibilité : carte et bouton entièrement dans le viewport en 1280×720, 820×1180 et 390×844,
+  aucun débordement horizontal, bouton de 50 px ; voile et carte centrés, HUD visible mais assombri
+  et inactif pendant l'attente.
+- Régression : le journal s'ouvre par J et se ferme par Échap après validation ; les bandeaux
+  transitoires (`ui.banner`) s'effacent toujours seuls ; « Reprendre la partie » recharge la partie
+  sans afficher le message.
+
+Non vérifié : confort de lecture sur appareils physiques (captures headless uniquement), et la
+navigation au clavier au-delà de Tab/Entrée (pas de piège à focus explicite en dehors du HUD inerte).
+
+### Bandeau HUD stable, sauvegarde conditionnelle et menu Paramètres (2026-12-23, après le MVP)
+
+Trois demandes de Bruno après son test du HUD (le libellé « Sauvegarde auto » qui passait à
+« Sauvegardé » élargissait le bandeau et faisait passer les kobans à la ligne) :
+
+1. **Bandeau d'information à dimensions fixes** (`app/src/style.css`, `#hud-header`) :
+   largeur `min(560px, calc(100% - 20px))`, hauteur 54 px, `flex-wrap: nowrap`,
+   `overflow: hidden`. La zone identité prend l'espace restant (`flex: 1`, `min-width: 0`) ;
+   le nom et le sous-titre restent sur une ligne avec ellipse. Largeurs réservées : barre d'XP
+   112 px + texte XP 80 px (`tabular-nums`), pastille kobans 130 px centrée (`tabular-nums`).
+   En ≤ 900 px ou portrait : bandeau pleine largeur (marges 8 px), hauteur 50 px ; sous 520 px :
+   barre d'XP masquée et boutons du menu compactés (padding 11 px, 12,5 px) pour tenir sur une
+   seule ligne, carte de quête décalée à 130 px.
+2. **Sauvegarde uniquement si l'état a changé** (`app/src/game.ts`) : `snapshotOfState` (JSON de
+   l'état sans le temps de jeu) ; `save(force)` n'écrit que si l'empreinte diffère de la dernière
+   sauvegarde (ou si `force`). La reprise (`continueSavedGame`) amorce l'empreinte et
+   `lastSavedAt` depuis la sauvegarde existante sans écrire. L'autosave toutes les 5 s,
+   `pagehide` et `visibilitychange` appellent toujours `save()` (donc conditionnel) ; le bouton
+   « Sauvegarder » force l'écriture. `savedAtOf()` ajouté dans `app/src/simulation/state.ts`.
+3. **Menu « Paramètres »** (`app/index.html`, `app/src/ui/ui.ts`, `app/src/style.css`) : le
+   libellé de sauvegarde quitte le HUD. Le bouton « Aide » est remplacé par « Paramètres »
+   (`#btn-settings`, touches J, I, C, P) ; un panneau unique regroupe trois sections autonomes
+   (`addSection`) : **Sauvegarde** (statut « Sauvegarde auto : HH:MM:SS » ou « Sauvegarde
+   manuelle : HH:MM:SS », date `JJ/MM HH:MM:SS` si un autre jour, bouton « Sauvegarder »),
+   **Aide et commandes** (grille existante, liste des menus mise à jour), **Partie** (bouton
+   « Recommencer la partie » avec la double confirmation existante, état armé remis à zéro à
+   chaque ouverture/fermeture). Aucune section Sons/Musiques vide ; la structure en sections
+   permet d'en ajouter une sans retoucher la mise en page.
+
+Vérifié en Chrome headless 159 (`--headless=new`, build de production servi en `vite preview`
+sur 127.0.0.1:5180, pilotage CDP, viewport exact par émulation 1280×720, 820×1180 et 390×844) :
+
+- **Bandeau** : toujours 560×54 px à (10 ; 10), `scrollWidth = clientWidth = 556`,
+  `scrollHeight = clientHeight = 50` pour un nom court (« Akira »), après déplacement, avec un
+  nom long (« MaximilienneKits », tronqué par ellipse, largeur du bloc identité 133 px), avec
+  des valeurs extrêmes (Niv. 5, « Niveau max », « Kobans : 123456 ») et avec un nom long saisi
+  depuis l'écran de création. Les rectangles des enfants (identité, XP, kobans) sont identiques
+  dans les cinq cas ; sous-titre et montant de kobans non tronqués (zooms 24 et 25).
+  Téléphone 390×844 : bandeau 374×50 px, nom long non tronqué, barre d'XP masquée, menu sur une
+  seule ligne (quatre boutons à y = 74, bas à 122), carte de quête à y = 130 sans chevauchement.
+- **Sauvegarde conditionnelle** (deux compteurs concordants : `__alessia.saveWrites()` et un
+  espion sur `Storage.prototype.setItem` pour la clé `alessia_save_v1`) : partie neuve 1
+  écriture ; 12 s sans rien faire → 1 ; déplacement W 1,1 s puis 6,8 s → 3 (écriture en cours de
+  route et à l'arrêt) ; 10 s sans rien faire → 3 ; clic « Sauvegarder » → 4 (`manual`) ;
+  cueillette réelle (`interactWithId('bush_0')`, baies 1 → 3) → 5 (`auto`) ; 10 s sans rien
+  faire → 5 ; `pagehide` après un déplacement → 5 → 6, avec la position courante enregistrée ;
+  rechargement puis « Reprendre la partie » → 0 écriture, `savedAt` inchangé, baies 3, position
+  (-7,279 ; -0,779), 10,5 s sans rien faire → 0.
+- **Menu Paramètres** : ouvert par la touche P, par Tab ×5 puis Entrée sur `#btn-settings`, par
+  clic souris, et par tactile en 820×1180 et 390×844. Desktop 1280×720 : panneau (310 ; 76)
+  660×567,9 entièrement dans le viewport, trois sections dans l'ordre, deux boutons de 50 px,
+  aucun texte son/musique, pas de débordement horizontal. Le passage de « Sauvegarde auto :
+  HH:MM:SS » à « Sauvegarde manuelle : HH:MM:SS » laisse panneau, sections, statut (hauteur
+  18,89 px) et boutons strictement identiques. Tablette 820×1180 : bouton du HUD 116×48,
+  sauvegarde et fermeture tactiles OK. Téléphone 390×844 : panneau (14 ; 59,1) 362×725,8 dans
+  le viewport, corps défilant (715 > 659), grille d'aide sur une colonne (322 px), boutons
+  322×50 dans le viewport, sauvegarde et fermeture tactiles OK.
+- **Double confirmation** : premier clic → « Confirmer : effacer la sauvegarde et recommencer »
+  (`btn-danger is-armed`) ; Échap puis réouverture → texte revenu à « Recommencer la partie » ;
+  nouvel armement puis confirmation → rechargement, écran de création, clé `alessia_save_v1`
+  supprimée, bouton « Reprendre » masqué.
+
+Non vérifié : confort sur appareil physique (tactile simulé), et l'ajout d'une section
+Sons/Musiques (structure seulement en place, aucun contenu audio dans le MVP).
+
+### Style pastel sans hachures (2026-12-23, après retour du testeur)
+
+Retour du testeur cible (enfant de 10-12 ans) via Bruno : l'effet hachuré et les couleurs ne
+lui plaisent pas. Demande : supprimer toute hachure, passer à une palette pastel douce mais
+lumineuse et vivante ; conserver les contours à l'encre, le fond parchemin, la lisibilité de
+l'interface, toute la logique de jeu, l'écran de création (aperçu statique), le message de
+bienvenue, le menu Paramètres et la taille du bandeau.
+
+**Shader (`app/src/render/engraving/engraving.ts`)**
+- `hatch()`, `stroke()`, `waterInk()` et l'uniforme `uHatchScale` sont supprimés : plus aucune
+  ligne ni motif hachuré n'est calculé (surfaces, terrain, eau).
+- Surfaces : teinte pastel (par sommet ou uniforme) mélangée au parchemin
+  (`colorMix = uPaperAmount * 0.35 + 0.82`), puis deux tons doux par
+  `smoothstep(0.18, 0.82, lumière)` : ombre pastel froide (multiplication ~`0.68 ; 0.66 ; 0.88`,
+  plus 10 % de papier lilas) et lumière chaude (+18 % de blanc chaud). La lumière garde
+  `ndl * 0.5 + 0.5`, le renfort de volume sur les silhouettes de biais (`rim`) et la variation
+  douce au sol (`groundNoise`). Grain de papier résiduel ±2 %.
+- Eau : deux ondes sinusoïdales lentes font varier la teinte entre bleu soutenu et bleu clair
+  (`uPattern = 1`), sans aucun trait.
+- Lanternes et flammes : `uEmissive` mélange vers une lueur chaude (1,0 ; 0,92 ; 0,66).
+  `uShade` (ex-`uLineStrength`) règle la profondeur de l'ombre douce.
+- Contours : enveloppe inversée à l'encre inchangée (`#241a12`).
+
+**Ombres portées (`app/src/render/characters/kitsune.ts`)**
+- `createBlobShadow` n'utilise plus le matériau gravé : disque translucide uni à dégradé radial
+  lisse (canvas 128 px, alpha 1 → 0), lilas `#6e679c`, opacité 0,62, sans motif, à y = 0,055
+  (au-dessus des sentiers). Rayon 0,72 pour les kitsunes ; 0,42 / 0,38 pour les familiers
+  (mis à l'échelle par leur groupe).
+
+**Palette (`app/src/palette.ts`, nouveau)** — toutes les couleurs 3D et de personnage y sont
+centralisées, importées par `buildWorld.ts`, `dynamic.ts`, `kitsune.ts`, `familiers.ts`,
+`worldData.ts` et `state.ts` (plus aucun littéral hexadécimal hors palette dans ces fichiers) :
+
+| Usage | Valeurs |
+| --- | --- |
+| Encre / papier (inchangés) | `#241a12` / `#efe5cf` |
+| Toits | corail `#f79a8f`, pêche `#fbb98f` / `#fdc9a0`, rose `#fa9fa6`, menthe `#9fe3c9` |
+| Murs | crème `#fff4e2`, rose pâle `#ffeef2`, beurre `#fff7d9`, pêche `#ffefe0` |
+| Pierre / bois / porte | `#e1dcf2` / `#c9c2e3`, `#edc5a0` / `#a98a7a`, `#b58e82` |
+| Torii / accents | `#fa8d99`, `#dc8598` |
+| Feuillages | `#b3e696`, `#c8f0ae`, `#98e0cf` (pins), `#ffbdd6` (cerisiers), bambous `#a2e59c` / `#b3ebb0` / `#c7f2bc` |
+| Rochers / montagnes | `#cbc4e6` / `#dad4f0` / `#b4add6`, `#c6cdf5` / `#bfc8f2` / `#cfd2f7` / `#c3cbf4` |
+| Eau | `#9bd6f5` (reflets éclaircis vers `#c4efff`) |
+| Sol et chemins | `#f7f0e1`, place `#f9ecd6`, anneau `#f4dcc4`, sentier `#f9ead0` / bord `#efd9bd`, clairière `#f7ead6` |
+| Pelages | roux `#ffb37a`, argenté `#eef1f9`, ambré `#ffd48a`, nuit `#9f96d6` |
+| Robes / ceinture | vermillon `#ff8a80`, indigo `#8fb7f5`, prune `#c795e6`, mousse `#96da9e`, or `#ffe08a` |
+| PNJ | Sayuri `#f6efe4` / `#e79aae`, Kenta `#ffb37a` / `#8fb7f5`, Hana `#ffd48a` / `#96da9e`, Tamako `#eea87f` / `#f6c88f`, Taro `#ffd48a` / `#f5a18f`, Ren `#b3b6d6` / `#93c2cf` |
+| Familiers | renardeau (pelages ci-dessus), hibou ocre `#f6d5a4` / neige `#fbf7ee` / nuit `#b0a9d8` ; plumage `#f3d2a4`, ventre `#fff3dd`, disques `#fff8ec`, bec `#f4ac7e`, grelot `#f8dd93` |
+| Objets | lanterne allumée `#ffefb0`, brasero `#bfb0c9` / `#c9b7c4` / `#d8c6d0`, braises `#e8a29a`, flammes `#ffe6a3` / `#ffc98a`, baies `#f58f8f`, herbes `#9fd6ae` / `#b3e3bc` |
+| Fleurs / herbes | `#ff9fb0`, `#ffe07a`, `#f7c4e6`, tiges `#9ccfa0` |
+
+**Interface** : `style.css` inchangé (même empreinte de build) ; panneaux, boutons, bandeau,
+menu Paramètres et écran de création gardent leur style. Seules les pastilles de l'écran de
+création et l'avatar du HUD reflètent les nouvelles couleurs, car elles lisent les couleurs du
+personnage définies dans `state.ts`.
+
+**Vérifié** (Chrome headless 159, `--headless=new`, build de production `vite preview` sur
+127.0.0.1:5181, pilotage CDP, viewport exact par émulation, profils neufs) :
+- `tsc --noEmit` : 0 erreur ; `npm run build` : OK (`dist/index.html` 7,90 kB,
+  `assets/index-BXH48MIo.css` 16,57 kB inchangé, `assets/index-BK90Twnb.js` 650,00 kB).
+- Captures avant (build hachuré) et après (build final) : écran de création, village avec le
+  personnage, personnage zoomé (molette ×6), bois (téléportation -12,4 ; -25,4 près du terrier
+  et du renardeau) en 1280×720, 820×1180 et 390×844 (26 à 49). Les 12 captures « après » ont
+  été relues : aucune hachure visible, ni sur les modèles, ni sur le sol, ni sur l'eau, ni dans
+  les ombres ; ombres portées douces et lisibles ; palette pastel homogène ; interface et
+  bandeau inchangés. En complément : 50 (lanternes allumées, lueur chaude pastel) et 51 (début
+  de partie après quête acceptée et première lanterne allumée).
+- Test de jeu réel sur le build final (`smoke-play.mjs`) : écran de création (aperçu rendu une
+  fois), démarrage, message de bienvenue affiché puis validé, mode `playing` ; touche W
+  maintenue 0,9 s → déplacement de 4,89 u ; dialogue de l'Ancienne Sayuri ouvert, option
+  « J'accepte : « Les lanternes éteintes » » → `quests.q1 = active` ; journal (J) ouvert et
+  fermé par Échap ; Paramètres (P) ouvert (« Sauvegarde auto : 23:44:36 ») et fermé par Échap ;
+  cueillette réelle d'un buisson → baies 1 → 3 et +1 écriture de sauvegarde ; Feu-follet (F)
+  près de la pagode → lanterne 0 allumée et +1 écriture. Seule erreur console : `favicon.ico`
+  en 404 (préexistante, sans rapport).
+
+Non vérifié : rendu des braseros allumés et d'un familier apprivoisé en capture (teintes
+définies dans la palette et le shader, non capturées en jeu), confort réel sur appareils
+physiques et performance chiffrée (le shader fait moins de calculs par pixel qu'avant, non
+mesuré).
+
+### Hachures légères sur rendu pastel (2026-12-24, demande de Bruno)
+
+Contexte : après la suppression des hachures, la perspective se lit moins bien. Bruno demande de
+réintroduire des hachures nettement moins denses que dans la première version, sur les modèles,
+le sol et les ombres portées, sans revenir au style dense refusé par le testeur cible ni salir les
+aplats pastel. Palette, contours à l'encre, ombres douces, interface et logique de jeu inchangés.
+
+**Ce qui change**
+
+- `app/src/render/engraving/engraving.ts` (fragment shader) :
+  - nouveaux uniformes `uHatch`, `uGroundHatch`, `uPixelRatio` (déclaré dans le fragment), fonction
+    `hatchStroke` anti-aliasée ;
+  - hachures d'ombre en espace écran : trait principal à 45° **espacé de 10 px CSS** (`HATCH_SPACING`,
+    multiplié par le DPR), largeur `HATCH_WIDTH = 0,065` (≈ 1,3 px CSS), présent seulement quand la
+    lumière descend sous 0,60 (fondu 0,60 → 0,34) donc sur les faces ombrées uniquement ;
+  - second trait croisé **espacé de 15 px CSS**, limité aux ombres les plus profondes (fondu
+    0,40 → 0,22, force × 0,6) : jamais de quadrillage sur les faces éclairées ;
+  - encre adoucie : `mix(col, uInk, 0.55)` puis mélange × 0,42 → le trait reste teinté par le
+    pastel, jamais noir ;
+  - hachures atténuées par `uEmissive` (lanternes allumées, flamme) ; l'eau (`pattern: "water"`)
+    n'est jamais hachurée ;
+  - lignes de sol : une seule famille de lignes parallèles à l'axe Z monde, **écart 0,95 u**
+    (`vWorldPos.x / 0.95`), largeur ≈ 1,3 px adaptée par `fwidth`, force `uGroundHatch` (0,55 sur
+    le sol), renforcées sur les tons sombres (sentiers) et légèrement modulées par le bruit de sol ;
+  - options `hatch` (défaut 1) et `groundHatch` (défaut 0) dans `EngravingMaterialOptions`.
+- `app/src/render/world/buildWorld.ts` : sol → `groundHatch: 0.55`.
+- `app/src/render/world/dynamic.ts` : flamme du brasero → `hatch: 0`.
+- `app/src/render/characters/kitsune.ts` : `getShadowTexture` conserve le dégradé radial, le rayon
+  et l'opacité (0,62) et ajoute dans la texture 128 px des hachures diagonales à 45° (espacement
+  13 px de texture, trait 1,5 px, encre lilas `rgba(54, 48, 86, 0.72)` en `source-atop`).
+- Inchangés : `app/src/palette.ts`, matériaux d'encre des contours, `style.css`
+  (`assets/index-BXH48MIo.css` 16,57 kB, même empreinte), écran de création, message de bienvenue,
+  menu Paramètres, logique de jeu.
+
+**Vérifié** (Chrome headless 159, `--headless=new`, `vite preview` sur 127.0.0.1:5181, viewports
+exacts par émulation, profils neufs) :
+
+- `tsc --noEmit` : 0 erreur ; `npm run build` : OK (`dist/index.html` 7,90 kB,
+  `assets/index-BXH48MIo.css` 16,57 kB, `assets/index-B-gL4RgB.js` 652,40 kB).
+- Comparaison sans hachures (52 à 60, build pastel précédent) / avec hachures légères (61 à 69,
+  build final) : village, personnage zoomé (molette ×6) et bois (téléportation -12,4 ; -25,4) en
+  1280×720, 820×1180 et 390×844. Relecture : hachures fines visibles sur les faces ombrées des
+  toits, murs, pont, statues et personnages, sur le sol (lignes espacées) et dans les ombres
+  portées (surtout visibles à l'écran de création et autour des personnages) ; les aplats éclairés
+  restent propres, la palette pastel et les contours sont intacts ; aucun quadrillage dense.
+  Compléments : 70 (création 1280×720, hachures visibles sur la grande robe), 71 (lanternes
+  allumées : zones émissives non hachurées) et 72 (début de partie réel).
+- Test de jeu réel (`smoke-play.mjs`) sur le build final : création OK (aperçu rendu une fois),
+  bienvenue affichée puis validée, mode `playing` ; W maintenu 0,9 s → 5,07 u parcourus ; dialogue
+  de l'Ancienne Sayuri (« Ancienne Sayuri · Ancienne du village »), acceptation → `quests.q1 =
+  active` ; journal (J) ouvert/fermé par Échap ; Paramètres (P) ouvert (« Sauvegarde auto :
+  01:03:38 ») puis fermé par Échap ; buisson récolté → baies 1 → 3 et +1 écriture ; Feu-follet (F)
+  → lanterne 0 allumée et +1 écriture. Seule erreur console : `favicon.ico` en 404 (préexistante).
+
+Non vérifié : braseros allumés et familier apprivoisé en capture, performance chiffrée, rendu sur
+tablette physique, relecture des captures tablette/téléphone par Bruno ou le testeur.
+
+### Habillage du personnage : rotation, tenues, couleurs, accessoires, garde-robe (2026-12-24, demande de Bruno)
+
+Contexte : extension de l'écran de création en jeu d'habillage. Bruno demande 9 points : rotation du
+personnage pilotée par le joueur (sans rotation automatique), plusieurs couvre-chefs, couleur des
+yeux (pastilles + sélecteur libre), plusieurs vêtements et formes de corps, caractéristiques kitsune
+(queues, oreilles), couleurs (pelage, vêtement, ceinture/col, yeux), accessoires cohérents avec
+l'univers (sans objets modernes), bouton « Au hasard », et une garde-robe pour enregistrer et porter
+plusieurs tenues en création comme en jeu. Contraintes : apparence conservée en jeu et sauvegardée,
+anciennes sauvegardes toujours chargeables, palette pastel, contours et hachures inchangés,
+interface, écran de bienvenue, menu Paramètres et logique de jeu intacts, chaque option accessible
+souris/clavier/tactile sans survol, utilisable en 1280×720 et 820×1180.
+
+**Ce qui change**
+
+- `app/src/simulation/state.ts` : types et listes `HAT_CHOICES` (6), `OUTFIT_CHOICES` (5),
+  `BODY_CHOICES` (4), `TAIL_CHOICES` (4), `EARS_CHOICES` (4), `ACCESSORY_CHOICES` (6),
+  `EYE_CHOICES` (4), `SASH_CHOICES` (4), `DEFAULT_APPEARANCE` (ancien look du joueur : bandeau, robe,
+  aucun accessoire, standard, queue simple, oreilles droites, œil Encre) ; `OutfitLook` (10 champs :
+  fur, robe, sash, eye, hat, outfit, accessory, body, tail, ears) ; les 3 presets (Akira, Kohaku,
+  Yuki) varient désormais sur ces 10 champs. `normalizeCharacter(raw, fallback)` valide chaque id et
+  chaque couleur hex et complète les champs absents ; `lookOfCharacter` ; `applyLookToCharacter` ne
+  recopie que les 10 champs d'apparence (nom et identifiant conservés, `preset` → `custom`).
+  `normalizeState` replie l'apparence manquante sur le preset par défaut complet (corrige un crash
+  sur ancienne sauvegarde dans `updateColorUI`). Garde-robe : clé dédiée `alessia_wardrobe_v1`,
+  `MAX_WARDROBE = 8`, `loadWardrobe` / `addWardrobeEntry` (nom auto « Tenue N », `null` si pleine) /
+  `removeWardrobeEntry`. Version de sauvegarde inchangée (1).
+- `app/src/render/characters/kitsune.ts` (réécrit) : `BODY_METRICS` (largeur, galbe, hauteur, tête) ;
+  `buildBodyBatch` paramétré par silhouette, vêtement (haori à manches larges et pans, cape à
+  cylindre partiel dos et agrafe, armure à plastron, épaulettes, lames de jupe et emblème, tunique
+  courte à jambes visibles), ceinture et col colorés, yeux teintés (iris de la couleur choisie,
+  pupille à l'encre, reflet pâle), 4 oreilles (droites, longues, tombantes, rondes), 6 couvre-chefs,
+  6 accessoires (lanterne à la ceinture, collier à grelot, bâton de feu-follet tenu en main, sac de
+  cueillette avec baies et herbe-lune, masque de renard porté sur le côté de la tête) ; ombre portée
+  ajustée à la largeur du corps ; hachures et contours inchangés. Le champ `tails` reste utilisé par
+  les PNJ.
+- `app/src/render/app/previewStage.ts` : `setYaw(offset)` / `getYaw()` — offset ajouté à
+  `CHARACTER_YAW` pour la seule scène d'aperçu (0 = de face).
+- `app/index.html` : panneau de création refondu — barre `.creation-toolbar` (boutons ⟲/⟳, indication
+  de glisser, bouton « Au hasard »), 4 blocs de couleur (pelage, vêtement, ceinture/col, yeux) avec
+  4 pastilles + `<details>` « Couleur libre (H · S · L) » (3 curseurs, aperçu, code hex),
+  grilles d'options (couvre-chef, vêtement, accessoire, silhouette, queue, oreilles), bloc
+  Garde-robe. HUD, bienvenue, dialogue, journal, Paramètres inchangés.
+- `app/src/ui/ui.ts` : conversions hex ↔ RVB ↔ TSL ; `colorControls` (pastilles + curseurs,
+  `updateColorUI`), `choiceGroups` (`buildChoices` / `updateChoices`), `markCustom`, presets,
+  rotation (`rotatePreview`), « Au hasard » (`randomFrom` / `randomColor` : 10 attributs tirés dans
+  les listes de défaut, le nom est conservé), garde-robe en création (enregistrer, porter, supprimer)
+  et section « Garde-robe » dans Paramètres (« Enregistrer la tenue actuelle », pastilles de couleur,
+  Porter, Supprimer) ; `showCreation` / `hideCreation` basculent `body.creation-mode`.
+- `app/src/game.ts` : `buildPlayerRig` transmet les 10 champs ; rotation par glisser du pointeur sur
+  le canvas en création (un seul pointeur suivi, `dx × 0,012` rad, un rendu par mouvement), par
+  clavier (←/Q = −π/12, →/E = +π/12, ignoré dans les champs de saisie) et par les boutons (±π/6) ;
+  aucun rendu continu ni `requestAnimationFrame` en création. `wearOutfit` applique la tenue,
+  reconstruit le rig en place, rafraîchit l'interface, sauvegarde et affiche « Tenue portée ! ».
+  Débogage : `previewYaw()`, `setPreviewYaw()`, `wardrobe()`.
+- `app/src/style.css` : styles de la barre d'outils, des blocs de couleur, des curseurs, des
+  pastilles, des grilles d'options et de la garde-robe ; `cursor: grab` sur l'aperçu en création.
+
+**Options disponibles**
+
+| Catégorie | Nombre | Détail |
+| --- | --- | --- |
+| Couvre-chefs | 6 | Aucun, Bandeau, Kasa, Chapeau pointu, Casque, Couronne |
+| Vêtements | 5 | Robe, Haori, Cape, Armure, Tunique |
+| Silhouettes | 4 | Svelte, Standard, Rond, Grand |
+| Queues | 4 | Simple, Double, Triple, Panache |
+| Oreilles | 4 | Droites, Longues, Tombantes, Rondes |
+| Accessoires | 6 | Aucun, Lanterne à la ceinture, Collier à grelot, Bâton de feu-follet, Sac de cueillette, Masque de renard |
+| Couleurs | 4 familles × (4 pastilles + libre) | Pelage (Roux, Argenté, Ambré, Nuit), vêtement (Vermillon, Indigo, Prune, Mousse), ceinture et col (Or, Crème, Rose, Sarcelle), yeux (Encre `#241a12`, Ambre `#d99a3d`, Émeraude `#3fa37a`, Azur `#4a86d8`) ; chaque famille accepte en plus toute teinte TSL (0–360 / 0–100 / 0–100) |
+
+Les accessoires sont choisis dans l'univers du jeu (village de kitsune, lanternes, feu-follet,
+récolte) : aucun objet moderne. Les 4 familles de couleurs pilotent : le pelage (corps, oreilles,
+queues), le vêtement principal (robe, haori, cape, armure, tunique), la ceinture et le col (ceinture,
+bandeau, revers, col, emblèmes et liens des accessoires), les yeux (iris).
+
+**Vérifié** (Chrome headless 159, `--headless=new`, `vite preview` sur 127.0.0.1:5182, port libre
+choisi car 5173 occupé par un autre projet, profils neufs, machine 4 cœurs) :
+
+- `tsc --noEmit` : 0 erreur ; `npm run build` : OK (`dist/index.html` 14,17 kB,
+  `assets/index-CKbJQ3uq.css` 18,72 kB, `assets/index-DWk93Bjj.js` 668,91 kB).
+- Harnais création 1280×720 : au repos `previewRenders = 1` (aucun rendu continu). Glisser souris :
+  yaw 0 → 1,44 rad, rendus 1 → 11 uniquement pendant le glissement. Clavier : 3 × ← = −0,785 rad,
+  → = +0,262 rad. Boutons : ±0,524 rad (±30°). Chaque option cliquée à la souris et sélectionnée :
+  6 couvre-chefs, 5 vêtements, 4 silhouettes, 4 queues, 4 oreilles, 6 accessoires. Yeux : curseurs
+  → `#8C3CDD` (aucune pastille cochée) ; 4 pastilles OK. Couleurs libres : pelage `#90DFBE`,
+  vêtement `#A18BE4`, ceinture `#F0834C`, œil Azur. « Au hasard » : 2 tirages, 10 attributs sur 10
+  changés à chaque fois, nom conservé. Garde-robe en création : « Tenue 1 » enregistrée puis
+  « Porter » restaure exactement la même tenue. Tenue finale (casque, armure, lanterne, rond, triple,
+  longues, œil Azur, robe prune, ceinture rose, pelage roux) : `state.character` en jeu et sauvegarde
+  `alessia_save_v1` identiques (10/10), nom « Akira ». En jeu, Paramètres (P) : enregistre
+  « Tenue 2 » → [Tenue 1, Tenue 2] ; « Porter » Tenue 1 change couvre-chef, accessoire, silhouette et
+  queue, nom conservé, sauvegarde réécrite. Ancienne sauvegarde ({name, preset, fur, robe, sash}
+  seulement) : écran de création avec les défauts (bandeau, robe, aucun, standard, simple, droites,
+  œil Encre), « Reprendre la partie » → mode `playing`, nom « Ancien ». Seule erreur console :
+  `favicon.ico` 404 (préexistante).
+- Harnais tablette 820×1180 (tactile simulé CDP) : panneau de création entièrement dans le viewport
+  (800×850, défilement interne 1500 px, pas de débordement horizontal), boutons 44–50 px. Rotation au
+  doigt : yaw 0 → 2,16 rad, rendus 2 → 14 (rendu initial + redimensionnement d'émulation + doigt).
+  Appuis tactiles : accessoire bâton, vêtement cape, pastille Émeraude puis curseurs → `#288CBD`,
+  « Tenue 1 » enregistrée, « Au hasard » 10/10 attributs changés, démarrage tactile → bienvenue →
+  `playing`, Paramètres → garde-robe → « Porter » Tenue 1 → personnage changé, nom conservé,
+  fermeture OK.
+- Mesure CPU au repos, écran de création, build final (10 s après 7 s de stabilisation) :
+
+  | Mesure | Avant la refonte (2026-12-23) | Après habillage (2026-12-24) |
+  | --- | --- | --- |
+  | Thread principal de la page (`TaskDuration`) | 0,003 s / 10 s | 0,001 s / 10 s (0 script, 0 mise en page) |
+  | Processus renderer + GPU (`TotalProcessorTime`) | 0,20 s / 11,5 s (1,8 % d'un cœur) | 0,00 s / 10,29 s (0,0 %) |
+  | Rendus de l'aperçu en 10 s au repos (`previewRenders`) | 1 | 1 |
+
+  (Les processus `browser` et `utility` de Chrome headless ont consommé respectivement 2,62 s et
+  1,27 s sur la même fenêtre ; ils n'exécutent pas la page.)
+- Test de jeu réel (`smoke-play.mjs`) sur le build final : création OK (aperçu rendu une fois),
+  bienvenue validée, mode `playing` ; W maintenu 0,9 s → 5,06 u ; dialogue de l'Ancienne Sayuri,
+  acceptation → `quests.q1 = active` ; journal ouvert/fermé par Échap ; Paramètres ouverts
+  (« Sauvegarde auto ») puis fermés par Échap ; buisson récolté → baies 1 → 3, +1 écriture ;
+  Feu-follet (F) → lanterne 0 allumée, +1 écriture. Seule erreur console : `favicon.ico` 404.
+
+Non vérifié : confort tactile sur tablette physique (tactile simulé), au-delà de 2 entrées en
+garde-robe (limite 8 non atteinte en test), renommage manuel d'une tenue (non prévu : noms auto
+« Tenue N »), cohérence visuelle des 36 combinaisons vêtement × silhouette (captures une option à la
+fois avec la tenue par défaut).
+
+### Corrections de l'habillage : onglets, inclinaison, roue des couleurs, bâton, sac refait, masque retiré (2026-12-24, demande de Bruno)
+
+Contexte : après essai de l'habillage livré le même jour, Bruno demande six corrections : inclinaison
+avant/arrière du personnage déclenchée par le joueur (boutons, clavier, glisser éventuel) ; suppression
+du masque de renard ; feu-follet du bâton posé au bout du fut ; sac de cueillette à refaire ou à
+remplacer ; répartition du panneau de création en onglets sans ascenseur en 1280×720 comme en
+820×1180, « Commencer l'aventure » toujours accessible ; roue des couleurs à la place des curseurs TSL,
+utilisable souris, doigt et clavier, les 4 pastilles par défaut restant disponibles. Inchangés :
+couvre-chefs, vêtements, silhouettes, queues, oreilles, « Au hasard », garde-robe, rendu pastel avec
+contours et hachures légères, logique de jeu, interface en jeu. Au repos, l'écran de création ne doit
+rien calculer.
+
+**Ce qui change**
+
+- `app/src/simulation/state.ts` : `AccessoryId` et `ACCESSORY_CHOICES` passent à 5 entrées (Aucun,
+  Lanterne à la ceinture, Collier à grelot, Bâton de feu-follet, Sac de cueillette) ; `"masque"` est
+  supprimé du type et des listes. Le preset Yuki prend `grelot` (au lieu de `masque`), Kohaku garde
+  `sac`, Akira `none`. `normalizeCharacter` valide l'accessoire contre `ACCESSORY_IDS` : toute
+  sauvegarde ou tenue de garde-robe qui porte `"masque"` ou une valeur inconnue retombe sur « Aucun »
+  sans erreur. Version de sauvegarde (1) et clé de garde-robe `alessia_wardrobe_v1` inchangées.
+- `app/src/render/characters/kitsune.ts` : branche `masque` supprimée. Bâton de feu-follet reconstruit :
+  fut incliné (`lean = -0.06`), coupelle dorée et anneau au sommet du fut, feu-follet **posé dans la
+  coupelle** (boule, cœur clair, pointe dans l'axe du fut) au lieu d'une flamme flottante. Sac de
+  cueillette **refait et conservé** (pas remplacé) : bourse ronde beige sur la hanche droite, ourlet
+  roulé, intérieur sombre, deux baies rouges et deux feuilles d'herbe-lune qui dépassent, patte en
+  cuir reliée à la ceinture avec boucle dorée.
+- `app/src/render/app/previewStage.ts` : `setPitch(offset)` / `getPitch()` ; orientation en `YXZ`
+  (lacet puis tangage) et compensation de position pour que le pivot `(0, 0.95, 0)` reste fixe quand le
+  personnage s'incline ; `setCharacter` remet position et rotation à zéro puis applique l'orientation.
+- `app/src/game.ts` : `TILT_MAX = π/6` (30°), `clampTilt`, `tiltPreview(delta)` (un rendu unique,
+  borné). Glisser sur l'aperçu : horizontal `dx × 0,012` rad pour le lacet, vertical `dy × 0,008` rad
+  pour le tangage (tirer vers le bas = basculer vers l'avant), un seul rendu par mouvement. Clavier :
+  ←/Q et →/E pour le lacet, ↑ (arrière) et ↓ (avant) pour le tangage, par pas de π/12. Débogage :
+  `previewPitch()`, `setPreviewPitch()`.
+- `app/index.html` : panneau de création restructuré — en-tête compact, barre d'outils à 4 boutons
+  ronds (⟲ pivoter à gauche, ⟳ à droite, ▲ incliner en arrière, ▼ en avant) avec indication des gestes
+  et « Au hasard » ; 5 onglets (`Modèle`, `Couleurs`, `Tenue`, `Traits`, `Garde-robe` en
+  `tablist`/`tab`/`tabpanel`) ; onglet Couleurs : 4 boutons de famille avec puce de la couleur
+  courante (Pelage, Vêtement, Ceinture et col, Yeux), canvas `#color-wheel` (anneau de teinte + carré
+  saturation/clarté, focusable) et 4 pastilles, aperçu et code hexadécimal ; pied fixe
+  `.creation-actions` (« Commencer l'aventure », « Reprendre la partie ») hors des onglets. Anciens
+  blocs (`#creation-fur`…, `<details>` « Couleur libre », curseurs H/S/L) supprimés.
+- `app/src/ui/ui.ts` : onglets (clic ; flèches, Home/Fin au clavier sans pivoter l'aperçu ; `hidden`
+  sur les volets inactifs) ; roue des couleurs : `drawWheel()` (anneau de teinte mis en cache, carré
+  saturation/clarté redessiné quand la teinte change, marqueurs anneau et carré), `wheelModeAt` /
+  `applyWheelFromPointer` (anneau si le rayon atteint le bord intérieur, sinon carré), pointeur
+  souris/doigt avec capture, clavier ←/→ teinte ±5° (Maj ±1°) et ↑/↓ clarté ±5 ; `applyWheelColor`
+  met à jour la famille active, décoche les pastilles (`markCustom`), rafraîchit l'aperçu et redessine
+  le personnage une fois ; `syncWheelFromCharacter` à chaque changement de famille, de preset, de
+  pastille, « Au hasard », « Porter », ouverture ; `drawWheel` ne fait rien tant que l'onglet est masqué
+  (`clientWidth === 0`) ; redessin de la roue au redimensionnement si l'onglet est actif.
+- `app/src/style.css` : panneau en colonne, `height: min(calc(100% - 8px), 618px)` (610 px mesurés en
+  1280×720), `overflow: hidden` ; en-tête, onglets et pied fixes, seul le volet actif défile ; onglets
+  de 42 px (44 px actif, 46–48 px en tactile, 42 px compacts sous 520 px) ; familles en grille de 4 ;
+  roue de 176 px (200 px en portrait ≤ 900, 150 px ≤ 520) ; pastilles en grille 2×2 ; liste de
+  garde-robe défilante dans son onglet avec bouton d'enregistrement fixe ; en portrait (≤ 900 px) le
+  panneau occupe le bas de l'écran (`min(62vh, …)`) et laisse la bande d'aperçu au-dessus ; styles des
+  curseurs TSL supprimés.
+
+**Options disponibles**
+
+| Catégorie | Nombre | Détail |
+| --- | --- | --- |
+| Accessoires | 5 | Aucun, Lanterne à la ceinture, Collier à grelot, Bâton de feu-follet, Sac de cueillette |
+
+Le masque de renard n'est plus proposé (5 accessoires, au lieu de 6). Le sac de cueillette est
+**conservé, refait** : bourse ronde beige à la hanche droite, ourlet roulé, intérieur sombre, deux
+baies et deux feuilles d'herbe-lune qui dépassent, patte en cuir à la ceinture et boucle dorée (zooms
+`173-zoom-sac-cueillette.png` et `174-zoom-sac-cueillette-cote.png`). Le feu-follet du bâton est assis
+dans la coupelle au sommet du fut (`172-zoom-baton-feu-follet.png`).
+
+**Vérifié** (Chrome headless 159, `--headless=new`, `vite preview` sur 127.0.0.1:5182, profils neufs,
+machine 4 cœurs) :
+
+- `tsc --noEmit` : 0 erreur ; `npm run build` : OK (`dist/index.html` 14,06 kB,
+  `assets/index-CU2_4qCj.css` 20,80 kB, `assets/index-Bjq8tgkH.js` 673,34 kB, gzip 179,02 kB) ; le
+  serveur de vérification sert ces trois fichiers, et les harnais ont tourné sur ce build.
+- Harnais bureau 1280×720 (`report-fix.json`, captures 135–163) :
+  - Onglets : panneau 500×610 (`clientHeight` 606 = `scrollHeight` 606), chacun des 5 volets
+    `clientHeight` 321 = `scrollHeight` 321 (aucun ascenseur de panneau, de volet ni de page
+    720 = 720) ; « Commencer l'aventure » à 601–651 px, visible sur les 5 onglets ; garde-robe
+    240 = 240 (1 entrée). Clavier sur la tablist : → passe à Couleurs, ← revient à Modèle, lacet de
+    l'aperçu inchangé.
+  - Roue des couleurs : canvas 166 px ; pixels échantillonnés dans l'anneau à 0/120/240° :
+    (255, 10, 10) / (10, 255, 10) / (10, 10, 255) ; carré clair en haut à droite, sombre en bas à
+    gauche. Souris : anneau 28° → `#FFB87A`, puis carré (0,55 ; −0,42) → pelage `#ECAD76`, aucune
+    pastille cochée (couleur libre), 2 rendus pour 2 événements. Clavier (focus `color-wheel`,
+    5 × → puis ↓) → `#E9D960`, lacet et tangage inchangés. Familles : Yeux 268° + carré → `#7014D8` ;
+    Vêtement 212° + carré → `#72AAEB` ; pastille Sarcelle → `#93C2CF` ; pastille Roux → `#FFB37A`.
+  - Inclinaison : 3 × bouton ▼ (avant) → +0,524 rad (borne 30°), 4 × bouton ▲ (arrière) → −0,524 rad,
+    retour à 0 (7 clics = 7 rendus) ; clavier ↓ → +0,262, 2 × ↑ → −0,262 ; glisser vertical de
+    80 px → +0,524 (10 rendus pendant le geste, 0 rendu après, au repos). Lacet non régressé :
+    glisser 120 px → +1,44 rad, boutons 0,524 rad, 2 × ← clavier −0,524 rad.
+  - Accessoires : liste `["none", "lanterne", "grelot", "baton", "sac"]` (5, plus de masque), chaque
+    option sélectionnée et capturée (143–149, bâton et sac aussi de côté).
+  - « Au hasard » : 2 tirages, 10 attributs sur 10 changés à chaque fois, nom conservé, accessoires
+    tirés : sac puis aucun. Garde-robe en création : « Tenue 1 » enregistrée, « Au hasard » change la
+    tenue, « Porter » restaure exactement la même.
+  - Tenue finale : pelage à la roue (anneau 140° + carré) `#86EEA9`, robe Prune `#C795E6`, ceinture Or
+    `#FFE08A`, yeux Azur `#4A86D8`, bâton, kasa, tunique, grand, panache, longues, nom « Alessia »
+    (capture 157). Début de partie : bienvenue validée, `playing`, `state.character` identique sur les
+    11 champs, sauvegarde `alessia_save_v1` identique (captures 158, 159). Paramètres (P) :
+    « Tenue 2 » enregistrée → [Tenue 1, Tenue 2] ; « Porter » Tenue 1 change 9 attributs, 1 écriture
+    de sauvegarde, nom conservé, panneau fermé par Échap (captures 160, 161).
+  - Ancienne sauvegarde avec `accessory: "masque"` et entrée de garde-robe « Tenue 3 » masque :
+    écran de création avec accessoire « Aucun », nom « Ancien », couronne et cape conservés ;
+    garde-robe [Tenue 1 → none, Tenue 2 → baton, Tenue 3 → none] ; « Reprendre la partie » →
+    `playing`, `character.accessory = "none"` (captures 162, 163).
+  - Seule erreur console : `favicon.ico` 404 (préexistante).
+- Harnais tablette 820×1180 (tactile simulé CDP, `report-fix-tablet.json`, captures 164–171) :
+  - Onglets : panneau 800×732 (haut 438, `clientHeight` 728 = `scrollHeight` 728), chacun des 5
+    volets 435 = 435, garde-robe 350 = 350, « Commencer l'aventure » à 1106–1156 px, visible sur les
+    5 onglets, page 1180 = 1180, les 5 onglets tiennent entre 28 et 792 px.
+  - Roue au doigt (canvas 190 px) : appui sur l'anneau à 165° → `#7AFFDE` ; glissement le long de
+    l'anneau 165° → 200° → `#7AD3FF`, puis 200° → 230° → `#7A90FF` ; appui dans le carré → pelage
+    `#8697EE` appliqué (capture 169). Familles au doigt : Vêtement (roue 268° + carré → `#521796`,
+    pastille Prune → `#C795E6`), Ceinture Or → `#FFE08A`, Yeux Azur → `#4A86D8`.
+  - Inclinaison tactile : bouton ▼ 0 → 0,262 → 0,524 rad, ▼▲▲ retour à 0 (2 rendus) ; glisser vertical
+    au doigt de 80 px sur l'aperçu → 0,524 rad (10 rendus pendant le geste, 0 après) ; rotation au doigt
+    (glisser horizontal 110 px) → lacet 1,32 rad, tangage 0.
+  - Tenue finale au doigt (bâton, kasa, tunique, grand, panache, longues, nom « Alessia », pelage
+    `#8697EE`), « Commencer l'aventure » → bienvenue → `playing`, `state.character` identique (11/11),
+    capture 171. Seule erreur console : `favicon.ico` 404.
+- Mesure CPU au repos, écran de création, build final (Chrome headless, 1280×720, `vite preview`,
+  profil neuf, 4 cœurs ; 7 s ou 30 s de stabilisation selon la colonne, échantillon de 10 s) :
+
+  | Mesure | Après habillage (7 s, 2026-12-24) | Après corrections, 7 s (3 passes) | Après corrections, 30 s (2 passes) |
+  | --- | --- | --- | --- |
+  | Thread principal de la page (`TaskDuration`) | 0,001 s / 10 s | 0,043–0,098 s / 10 s (0,4–1,0 %) | 0,001–0,003 s / 10 s (0,0 %) |
+  | Processus renderer + GPU (`TotalProcessorTime`) | 0,00 s / 10,29 s | 0,19–0,22 s / 11,9–12,5 s (1,5–1,7 %) | 0,09–0,11 s / 11,45–11,65 s (0,8–0,9 %) |
+  | Rendus de l'aperçu au repos (`previewRenders`) | 1 | 1 | 1 |
+  | Script, mise en page (`ScriptDuration`, `LayoutCount`) | 0, 0 | 0, 0 | 0, 0 |
+
+  À 7 s de stabilisation, les processus `browser` et `utility` de Chrome headless consomment encore
+  2,36–2,53 s et 0,09–0,14 s (travail de premier lancement d'un profil neuf) et gonflent légèrement le
+  temps de tâche de la page ; à 30 s, ils retombent à 0,14–0,72 s et 0,02–0,06 s, et la page ne fait
+  plus que 1 à 3 ms de travail en 10 s. Dans les cinq passes : un seul rendu du personnage au repos,
+  aucune boucle d'animation, aucune mise en page.
+- Test de jeu réel (`smoke-play.mjs`) sur le build final (capture 175) : création OK (aperçu rendu une
+  fois), bienvenue validée, `playing` ; W maintenu 0,9 s → 5,06 u ; dialogue de l'Ancienne Sayuri,
+  acceptation → `quests.q1 = active` ; journal et Paramètres ouverts puis fermés par Échap ; buisson
+  récolté → baies 1 → 3, +1 écriture ; Feu-follet (F) → lanterne 0 allumée, +1 écriture. Seule erreur
+  console : `favicon.ico` 404.
+
+Non vérifié : tablette physique (tactile simulé par CDP), téléphone 390×844 après ces changements
+(seule la mise en page 1280×720 et 820×1180 est mesurée ; la règle des onglets compacts existe mais
+n'est pas vérifiée par capture), confort réel du glissement vertical à la souris et au doigt (mesuré
+par le code et les événements simulés uniquement), lecture de la roue des couleurs au doigt sur un
+écran mat, cohérence visuelle de la roue avec un lecteur d'écran (libellés ARIA et `aria-valuetext`
+posés mais non testés avec un lecteur), renommage des tenues (non prévu), liste de garde-robe au-delà
+de 2 entrées (défilement interne du volet non sollicité en test).
+
+### Non vérifié / limites connus
+
+- Pas de test sur tablette physique : le tactile est simulé (événements pointeur tactiles).
+- Pas de test de performance sur matériel modeste (un seul viewport de navigateur de bureau).
+- Pas de mode paysage tablette dédié au-delà de la mise en page 1280×720.
+
+## Assets et provenance
+
+- **Tout le rendu du MVP est procédural** (géométrie et shader Three.js) : aucune image, texture,
+  police ni modèle GLB n'est chargé au lancement.
+- Les deux cartes fournies par Bruno (`frostheim_map_v2_preview.png`, `Carte du monde merveilleux`)
+  n'ont servi que d'inspiration (ambiance, palette papier/encre) ; elles ne sont ni copiées ni embarquées.
+- `assets/sets/models/*.glb` (`tile_ground`, `prop_crate`) et `app/public/assets/models/` sont les
+  assets pilotes de l'ancien prototype Sculta ; ils restent sur disque mais ne sont plus utilisés par le MVP.
+- `app/src/render/probe.ts` est la scène d'essai du shader (non importée par le jeu).
+- Dépendances : `three` 0.188, `vite` 8.4.5, `typescript` 7.1.2 (package.json).
+
+## Captures (docs/captures/)
+
+| Fichier | Contenu |
+| --- | --- |
+| `01-creation-personnage.png` | Écran de création (préréglages, pelage, robe) |
+| `02-vicus-kitsune.png` | Village Vicus Kitsune en jeu, HUD complet |
+| `03-dialogue-sayuri.png` | Dialogue de l'Ancienne Sayuri (quête 1) |
+| `04-lanternes-allumees.png` | Lanternes rallumées, objectif 3/3 |
+| `05-quete-lanternes-rendue.png` | Quête rendue (kobans + XP, chemin débloqué) |
+| `06-herbes-lune-bois.png` | Bois du Grand Renard, herbes-lune 4/4 |
+| `07-renardeau-apprivoise.png` | Renardeau apprivoisé au terrier, bouton Familier actif |
+| `08-animalerie.png` | Animalerie de Tamako (pelage, actif/inactif, vente) |
+| `09-braseros-sanctuaire.png` | Sanctuaire, trois braseros éveillés 3/3 |
+| `10-aventure-terminee.png` | Fin d'aventure, toutes quêtes terminées (Niv. 3) |
+| `11-tablette-820x1180.png` | Mise en page tablette portrait 820×1180 |
+| `12-telephone-390x844.png` | Mise en page téléphone 390×844 |
+| `13-creation-personnage-apres.png` | Écran de création après refonte de l'aperçu (cadrage serré, fond parchemin) |
+| `14-bienvenue-validation.png` | Message de bienvenue du début de partie (validation par le bouton « Commencer ») |
+| `15-hud-bandeau-normal.png` | Bandeau HUD, nom court (« Akira »), largeur de référence 560 px |
+| `16-hud-bandeau-nom-long.png` | Bandeau HUD avec nom long (ellipse), largeur et hauteur inchangées |
+| `17-hud-bandeau-valeurs-extremes.png` | Bandeau HUD avec Niv. 5, « Niveau max » et 123456 kobans |
+| `18-hud-nom-long-creation.png` | Bandeau HUD après création avec un nom long |
+| `19-parametres-desktop-auto.png` | Menu Paramètres (1280×720), statut « Sauvegarde auto » |
+| `20-parametres-desktop-manuel.png` | Menu Paramètres (1280×720), statut « Sauvegarde manuelle » |
+| `21-parametres-tablette-820x1180.png` | Menu Paramètres sur tablette 820×1180 |
+| `22-parametres-phone-390x844.png` | Menu Paramètres sur téléphone 390×844 |
+| `23-hud-phone-390x844.png` | HUD téléphone 390×844 : menu sur une ligne, quête dégagée |
+| `24-zoom-hud-nom-long.png` | Zoom du bandeau (nom long) : sous-titre et niveau complets |
+| `25-zoom-hud-valeurs-extremes.png` | Zoom du bandeau (valeurs extrêmes) : « Niveau max » et kobans complets |
+| `26-avant-creation-1280x720.png` … `29-avant-bois-1280x720.png` | Avant (hachures), 1280×720 : création, village, personnage zoomé, bois |
+| `30-avant-creation-820x1180.png` … `33-avant-bois-820x1180.png` | Avant (hachures), 820×1180 : mêmes vues |
+| `34-avant-creation-390x844.png` … `37-avant-bois-390x844.png` | Avant (hachures), 390×844 : mêmes vues |
+| `38-apres-creation-1280x720.png` … `41-apres-bois-1280x720.png` | Après (pastel sans hachures), 1280×720 : création, village, personnage zoomé, bois |
+| `42-apres-creation-820x1180.png` … `45-apres-bois-820x1180.png` | Après (pastel), 820×1180 : mêmes vues |
+| `46-apres-creation-390x844.png` … `49-apres-bois-390x844.png` | Après (pastel), 390×844 : mêmes vues |
+| `50-apres-lanternes-1280x720.png` | Après : lanternes allumées, lueur chaude pastel et ombres douces |
+| `51-apres-debut-partie-1280x720.png` | Après : début de partie réel (quête 1 acceptée, lanterne allumée 1/3) |
+| `52-sans-hachures-village-1280x720.png` … `54-sans-hachures-bois-1280x720.png` | Sans hachures (pastel), 1280×720 : village, personnage zoomé, bois |
+| `55-sans-hachures-village-820x1180.png` … `57-sans-hachures-bois-820x1180.png` | Sans hachures, 820×1180 : mêmes vues |
+| `58-sans-hachures-village-390x844.png` … `60-sans-hachures-bois-390x844.png` | Sans hachures, 390×844 : mêmes vues |
+| `61-hachures-legeres-village-1280x720.png` … `63-hachures-legeres-bois-1280x720.png` | Hachures légères, 1280×720 : village, personnage zoomé, bois |
+| `64-hachures-legeres-village-820x1180.png` … `66-hachures-legeres-bois-820x1180.png` | Hachures légères, 820×1180 : mêmes vues |
+| `67-hachures-legeres-village-390x844.png` … `69-hachures-legeres-bois-390x844.png` | Hachures légères, 390×844 : mêmes vues |
+| `70-hachures-legeres-creation-1280x720.png` | Hachures légères : écran de création (grand personnage, hachures visibles sur la robe ombrée) |
+| `71-hachures-legeres-lanternes-1280x720.png` | Hachures légères : lanternes allumées, zones émissives non hachurées |
+| `72-hachures-legeres-debut-partie-1280x720.png` | Hachures légères : début de partie réel (quête 1 acceptée, lanterne 1/3) |
+| `73-habillage-creation-1280x720.png` | Habillage : écran de création complet (barre d'outils, couleurs, options, garde-robe) |
+| `74-habillage-face-1280x720.png` … `76-habillage-dos-1280x720.png` | Rotation de l'aperçu : face, côté, dos |
+| `77-couvre-chef-none.png` … `82-couvre-chef-couronne.png` | Couvre-chefs : aucun, bandeau, kasa, chapeau pointu, casque, couronne |
+| `83-vetement-robe.png` … `87-vetement-tunique.png` | Vêtements : robe, haori, cape, armure, tunique |
+| `88-silhouette-svelte.png` … `91-silhouette-grand.png` | Silhouettes : svelte, standard, rond, grand |
+| `92-queue-simple.png` … `95-queue-panache.png` | Queues : simple, double, triple, panache |
+| `96-oreilles-droites.png` … `99-oreilles-rondes.png` | Oreilles : droites, longues, tombantes, rondes |
+| `100-accessoire-none.png` … `105-accessoire-masque.png` | Accessoires : aucun, lanterne à la ceinture, collier à grelot, bâton de feu-follet, sac de cueillette, masque de renard |
+| `106-yeux-selecteur.png`, `107-yeux-couleur-libre.png` | Yeux : 4 pastilles et sélecteur libre TSL |
+| `108-yeux-encre.png` … `111-yeux-azur.png` | Yeux : Encre, Ambre, Émeraude, Azur |
+| `112-couleurs-libres-pelage.png` … `114-couleurs-libres-ceinture.png` | Couleurs libres : pelage, vêtement, ceinture et col |
+| `115-au-hasard-1.png`, `116-au-hasard-2.png` | Deux tirages « Au hasard » |
+| `117-garde-robe-creation.png` | Garde-robe en création (« Tenue 1 » enregistrée, bouton Porter) |
+| `118-tenue-finale-creation.png` | Tenue finale en création (casque, armure, lanterne, silhouette ronde, queue triple, oreilles longues, œil azur) |
+| `119-en-jeu-village.png`, `120-en-jeu-personnage.png` | Tenue finale en jeu : village et personnage |
+| `121-parametres-garde-robe.png` | Paramètres en jeu : section Garde-robe |
+| `122-en-jeu-tenue-changee.png` | Changement de tenue en jeu (Tenue 1 portée, nom conservé) |
+| `123-ancienne-sauvegarde-creation.png`, `124-ancienne-sauvegarde-en-jeu.png` | Ancienne sauvegarde (sans les nouveaux champs) : création et reprise |
+| `125-tablette-creation-820x1180.png` … `129-tablette-garde-robe-820x1180.png` | Tablette 820×1180 : création, rotation au doigt, accessoire, yeux, garde-robe |
+| `130-tablette-en-jeu-820x1180.png` … `133-tablette-en-jeu-tenue-portee-820x1180.png` | Tablette : en jeu, Paramètres, garde-robe (Porter), tenue portée |
+| `134-habillage-debut-partie-1280x720.png` | Début de partie réel sur le build final |
+| `135-creation-onglet-modele-1280x720.png` … `139-creation-onglet-garde-robe-1280x720.png` | Corrections : les 5 onglets (Modèle, Couleurs, Tenue, Traits, Garde-robe), 1280×720, sans ascenseur |
+| `140-inclinaison-avant-1280x720.png` … `142-inclinaison-clavier-1280x720.png` | Inclinaison avant (30°), arrière (−30°), clavier |
+| `143-accessoire-aucun.png` … `149-accessoire-sac-cote.png` | 5 accessoires (aucun, lanterne, grelot, bâton, sac) ; bâton et sac aussi de côté |
+| `150-roue-couleurs-1280x720.png` … `154-roue-vetement-clique-1280x720.png` | Roue des couleurs : initiale, pelage cliqué, clavier, yeux, vêtement |
+| `155-au-hasard-1280x720.png`, `156-garde-robe-creation-1280x720.png` | « Au hasard » (5 accessoires) ; garde-robe en création |
+| `157-tenue-finale-creation-1280x720.png` | Tenue finale en création (pelage à la roue, robe Prune, Or, Azur, bâton, kasa, tunique) |
+| `158-en-jeu-village-1280x720.png`, `159-en-jeu-personnage-1280x720.png` | Tenue finale en jeu : village et personnage |
+| `160-parametres-garde-robe-1280x720.png`, `161-en-jeu-tenue-changee-1280x720.png` | Paramètres (garde-robe en jeu) ; tenue changée |
+| `162-ancienne-sauvegarde-masque-creation.png`, `163-ancienne-sauvegarde-masque-en-jeu.png` | Ancienne sauvegarde avec le masque : création (Aucun) et reprise en jeu |
+| `164-creation-onglet-modele-820x1180.png` … `168-creation-onglet-garde-robe-820x1180.png` | Tablette 820×1180 : les 5 onglets, sans ascenseur |
+| `169-roue-au-doigt-820x1180.png` | Tablette : roue des couleurs au doigt (anneau, glissement, carré), pelage appliqué |
+| `170-inclinaison-au-doigt-820x1180.png` | Tablette : inclinaison par bouton tactile |
+| `171-en-jeu-820x1180.png` | Tablette : en jeu avec la tenue finale |
+| `172-zoom-baton-feu-follet.png` | Zoom ×3 : feu-follet posé dans la coupelle au sommet du bâton |
+| `173-zoom-sac-cueillette.png`, `174-zoom-sac-cueillette-cote.png` | Zoom ×3 : sac de cueillette refait, face et de côté |
+| `175-debut-partie-final-1280x720.png` | Début de partie réel (smoke-play) sur le build final des corrections |
+| `prototype-iso.png` | Ancien prototype isométrique (avant MVP) |

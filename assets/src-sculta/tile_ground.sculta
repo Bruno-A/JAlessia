@@ -1,0 +1,7 @@
+# Tuile de sol 1x1 (unite = 1 tuile = 1 m), epaisseur 0.12
+units("m")
+
+tile = box(1, 1, 0.12)
+  | move(0, 0, 0.06)
+  | bevel(all, 0.025)
+  | mat("tile_ground", color=(0.50, 0.62, 0.42), metallic=0.0, roughness=0.9)
