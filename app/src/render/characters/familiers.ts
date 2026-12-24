@@ -117,13 +117,11 @@ export function buildFoxCubRig(options: { fur: string; bell?: boolean; scale?: n
 
 export interface OwlRig extends CharacterRig {}
 
-export function buildOwlRig(options: { scale?: number; shadow?: boolean } = {}): OwlRig {
-  const group = new THREE.Group();
-  group.name = "hibou-lanterne";
-  group.scale.setScalar(options.scale ?? 0.86);
-  if (options.shadow !== false) group.add(createBlobShadow(0.38));
+/** Hauteur de vol du hibou-lanterne suiveur au-dessus du sol (unites monde). */
+export const OWL_CRUISE_ALTITUDE = 1.15;
 
-  const b = new EngravingBatch();
+/** Corps, tete, yeux, bec, aigrettes et pattes du hibou (commun au hibou perche et au hibou volant). */
+function addOwlBody(b: EngravingBatch): void {
   const s = new THREE.SphereGeometry(1, 16, 12);
   const put = (tint: string, x: number, y: number, z: number, sx: number, sy: number, sz: number, toneShift = 0) => {
     b.add(s, xform(x, y, z, 0, 0, 0, sx, sy, sz), tint, { toneShift });
@@ -143,12 +141,28 @@ export function buildOwlRig(options: { scale?: number; shadow?: boolean } = {}):
   // Aigrettes
   b.add(new THREE.ConeGeometry(0.05, 0.16, 8), xform(-0.14, 0.83, 0.02, 0, 0, 0.3), plumage);
   b.add(new THREE.ConeGeometry(0.05, 0.16, 8), xform(0.14, 0.83, 0.02, 0, 0, -0.3), plumage);
-  // Ailes
-  put(plumage, -0.25, 0.35, -0.02, 0.09, 0.24, 0.17);
-  put(plumage, 0.25, 0.35, -0.02, 0.09, 0.24, 0.17);
   // Pattes
   put(OWL_BEAK, -0.08, 0.03, 0.08, 0.05, 0.04, 0.07);
   put(OWL_BEAK, 0.08, 0.03, 0.08, 0.05, 0.04, 0.07);
+}
+
+/** Ailes repliees du hibou perche (modele d'origine, inchange). */
+function addOwlWingsFolded(b: EngravingBatch): void {
+  const s = new THREE.SphereGeometry(1, 16, 12);
+  b.add(s, xform(-0.25, 0.35, -0.02, 0, 0, 0, 0.09, 0.24, 0.17), OWL_PLUMAGE);
+  b.add(s, xform(0.25, 0.35, -0.02, 0, 0, 0, 0.09, 0.24, 0.17), OWL_PLUMAGE);
+}
+
+/** Hibou perche (sauvage du sanctuaire) : modele d'origine, ailes fixes. */
+export function buildOwlRig(options: { scale?: number; shadow?: boolean } = {}): OwlRig {
+  const group = new THREE.Group();
+  group.name = "hibou-lanterne";
+  group.scale.setScalar(options.scale ?? 0.86);
+  if (options.shadow !== false) group.add(createBlobShadow(0.38));
+
+  const b = new EngravingBatch();
+  addOwlBody(b);
+  addOwlWingsFolded(b);
 
   const bodyGroup = b.build(FAMILIAR_MATERIAL);
   group.add(bodyGroup);
@@ -167,5 +181,108 @@ export function buildOwlRig(options: { scale?: number; shadow?: boolean } = {}):
       }
       bodyGroup.rotation.x = Math.sin(phase * 0.9) * 0.03;
     },
+  };
+}
+
+/**
+ * Aile du hibou volant, dans le repere de l'epaule (pivot a l'origine) : elle pend le long
+ * du corps au repos et se deploie par rotation autour de l'axe avant-arriere (z).
+ */
+function buildOwlWing(side: -1 | 1): EngravingBatch {
+  const b = new EngravingBatch();
+  const s = new THREE.SphereGeometry(1, 14, 10);
+  b.add(s, xform(0, -0.19, -0.02, 0, 0, 0, 0.075, 0.235, 0.165), OWL_PLUMAGE);
+  // Pointe de l'aile, plus claire.
+  b.add(s, xform(side * 0.012, -0.375, -0.03, 0, 0, 0, 0.052, 0.085, 0.11), OWL_BELLY, { toneShift: -1 });
+  return b;
+}
+
+export interface OwlFlightRig extends CharacterRig {
+  /** Altitude courante au-dessus du sol (0 = pose) : l'ombre portee reste au sol et s'estompe. */
+  setAltitude(altitude: number): void;
+  /** Niveau de vol lisse : 0 = pose (ailes repliees, immobile), 1 = en vol (ailes deployees). */
+  flightLevel(): number;
+  /** Etat des ailes et du corps (verification : battement en vol, repos a l'arret). */
+  wingPose(): { left: number; right: number; bodyY: number; bodyTilt: number };
+}
+
+/**
+ * Variante volante du hibou-lanterne (familier suiveur) : les ailes sont des sous-groupes
+ * animes autour de l'epaule, le corps et l'ombre portee restent au sol sous l'oiseau.
+ * En vol, les ailes battent ; a l'arret, elles se replient et le hibou ne bouge plus.
+ */
+export function buildOwlFlightRig(options: { scale?: number } = {}): OwlFlightRig {
+  const scale = options.scale ?? 0.86;
+  const group = new THREE.Group();
+  group.name = "hibou-lanterne-vol";
+  group.scale.setScalar(scale);
+
+  const shadow = createBlobShadow(0.38);
+  const shadowMat = shadow.material as THREE.MeshBasicMaterial;
+  const shadowY = shadow.position.y;
+  const shadowOpacity = shadowMat.opacity;
+  group.add(shadow);
+
+  const bodyGroup = new THREE.Group();
+  const bodyBatch = new EngravingBatch();
+  addOwlBody(bodyBatch);
+  bodyGroup.add(bodyBatch.build(FAMILIAR_MATERIAL));
+  group.add(bodyGroup);
+
+  // Ailes : pivot a l'epaule (haut du flanc, a la jonction du cou et du corps).
+  const shoulderX = 0.225;
+  const shoulderY = 0.54;
+  const shoulderZ = -0.02;
+  const wingLeft = buildOwlWing(-1).build(FAMILIAR_MATERIAL);
+  wingLeft.position.set(-shoulderX, shoulderY, shoulderZ);
+  const wingRight = buildOwlWing(1).build(FAMILIAR_MATERIAL);
+  wingRight.position.set(shoulderX, shoulderY, shoulderZ);
+  bodyGroup.add(wingLeft, wingRight);
+
+  let phase = 0;
+  let flight = 0; // 0 = pose, 1 = en vol (lisse)
+  const restPose = () => {
+    wingLeft.rotation.z = 0;
+    wingRight.rotation.z = 0;
+    bodyGroup.rotation.x = 0;
+    bodyGroup.rotation.z = 0;
+    bodyGroup.position.y = 0;
+  };
+  restPose();
+  return {
+    group,
+    update(dt: number, moving: boolean) {
+      flight += ((moving ? 1 : 0) - flight) * (1 - Math.exp(-8.5 * dt));
+      if (flight < 0.001) flight = 0;
+      else if (flight > 0.999) flight = 1;
+      if (flight > 0) {
+        // Battement ample : les ailes montent au-dessus de l'horizontale et redescendent.
+        phase += dt * 17;
+        const beat = (1.7 + Math.sin(phase) * 0.55) * flight;
+        wingLeft.rotation.z = -beat;
+        wingRight.rotation.z = beat;
+        bodyGroup.rotation.x = 0.14 * flight;
+        bodyGroup.rotation.z = 0;
+        bodyGroup.position.y = 0.03 * flight * Math.sin(phase + Math.PI / 2);
+      } else {
+        restPose();
+      }
+    },
+    setAltitude(altitude: number) {
+      const a = Math.max(0, altitude);
+      const t = Math.min(1, a / OWL_CRUISE_ALTITUDE);
+      // L'ombre reste plaquee au sol : le groupe monte de `a`, l'ombre redescend d'autant.
+      shadow.position.y = shadowY - a / scale;
+      const s = 1 - 0.34 * t;
+      shadow.scale.set(s, s, 1);
+      shadowMat.opacity = shadowOpacity * (1 - 0.5 * t);
+    },
+    flightLevel: () => flight,
+    wingPose: () => ({
+      left: wingLeft.rotation.z,
+      right: wingRight.rotation.z,
+      bodyY: bodyGroup.position.y,
+      bodyTilt: bodyGroup.rotation.x,
+    }),
   };
 }

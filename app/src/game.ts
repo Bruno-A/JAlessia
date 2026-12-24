@@ -20,7 +20,7 @@ import {
   type MarkerSprite,
 } from "./render/world/dynamic";
 import { buildKitsuneRig, type CharacterRig } from "./render/characters/kitsune";
-import { buildFoxCubRig, buildOwlRig } from "./render/characters/familiers";
+import { buildFoxCubRig, buildOwlFlightRig, buildOwlRig, OWL_CRUISE_ALTITUDE } from "./render/characters/familiers";
 import { createCameraRig } from "./input/cameraRig";
 import { attachControls } from "./input/controls";
 import { createUI, type UI } from "./ui/ui";
@@ -93,10 +93,18 @@ interface FamiliarRuntime {
   species: Familiar["species"];
   rig: CharacterRig;
   fox?: ReturnType<typeof buildFoxCubRig>;
+  /** Variante volante du hibou (familiers suiveurs) : null pour les familiers au sol. */
+  owlFlight?: ReturnType<typeof buildOwlFlightRig>;
   x: number;
   z: number;
   facing: number;
   hop: number;
+  /** Distance au point de suite vise a la derniere image (0 = a sa place). */
+  targetDist: number;
+  /** Debug : point vise et pas effectue a la derniere image. */
+  targetX: number;
+  targetZ: number;
+  stepped: boolean;
 }
 
 interface Orb {
@@ -115,6 +123,15 @@ const SPELL_RANGE = 5.6;
 const FAMILIAR_COOLDOWN = 2.4;
 const FAMILIAR_COOLDOWN_BELL = 1.0;
 const FAMILIAR_RANGE = 5.2;
+/** Le hibou en vol ne s'approche jamais a moins de cette distance du personnage (il ne le traverse pas). */
+const OWL_PLAYER_CLEARANCE = 1.0;
+/** Longueur maximale d'un sous-pas du hibou : il ne saute jamais par-dessus la zone interdite. */
+const OWL_SUBSTEP = 0.22;
+
+/** Le hibou volant peut survoler la riviere et ses deux berges : un oiseau passe au-dessus de l'eau. */
+function owlOverWater(x: number, z: number): boolean {
+  return Math.abs(z - W.riverZ(x)) <= W.RIVER_HALF_WIDTH + 1.1;
+}
 
 function shortAngle(from: number, to: number): number {
   let d = (to - from) % (Math.PI * 2);
@@ -475,11 +492,14 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     const anchorZ = state ? state.player.z : 6.5;
     let rig: CharacterRig;
     let fox: ReturnType<typeof buildFoxCubRig> | undefined;
+    let owlFlight: ReturnType<typeof buildOwlFlightRig> | undefined;
     if (f.species === "renardeau") {
       fox = buildFoxCubRig({ fur: color, bell: state?.bellEquipped ?? false, scale: 0.72 });
       rig = fox;
     } else {
-      rig = buildOwlRig({ scale: 0.82 });
+      // Le hibou suiveur vole (variante a ailes animees) ; le hibou sauvage perche garde son modele.
+      owlFlight = buildOwlFlightRig({ scale: 0.82 });
+      rig = owlFlight;
     }
     // Apparition a cote du joueur, decalee pour ne pas superposer les familiers.
     const idx = familiarRuntimes.size;
@@ -495,10 +515,15 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       species: f.species,
       rig,
       fox,
+      owlFlight,
       x: sx,
       z: sz,
       facing: 0,
       hop: 0,
+      targetDist: 0,
+      targetX: sx,
+      targetZ: sz,
+      stepped: false,
     };
     scene.add(rig.group);
     rig.group.position.set(sx, W.groundHeight(sx, sz), sz);
@@ -778,7 +803,8 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     famCooldownMax = state.bellEquipped && state.bellOwned ? FAMILIAR_COOLDOWN_BELL : FAMILIAR_COOLDOWN;
     familiarCooldown = famCooldownMax;
     const pos = W.BRAZIERS[i];
-    const from = new THREE.Vector3(rt.x, W.groundHeight(rt.x, rt.z) + 0.7, rt.z);
+    // Le feu-follet part du familier : au-dessus de sa tete si c'est le hibou (en vol ou pose).
+    const from = new THREE.Vector3(rt.x, rt.rig.group.position.y + (rt.owlFlight ? 0.45 : 0.7), rt.z);
     const to = new THREE.Vector3(pos.x, W.SANCTUARY_PLATFORM.height + 1.4, pos.z);
     const dur = Math.max(0.22, Math.hypot(to.x - from.x, to.z - from.z) / 12);
     rt.hop = 0.5;
@@ -1206,7 +1232,7 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     return { moving: true, speed: 1 };
   };
 
-  const stepFamiliars = (dt: number) => {
+  const stepFamiliars = (dt: number, playerMoving: boolean) => {
     if (!state) return;
     const active = activeFamiliars(state);
     const px = state.player.x;
@@ -1216,27 +1242,108 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     active.forEach((f, idx) => {
       const rt = familiarRuntimes.get(f.uid);
       if (!rt) return;
+      const owl = rt.owlFlight;
       const side = idx % 2 === 0 ? 1 : -1;
-      const back = 1.35 + idx * 0.5;
-      const tx = px - fx * back + fz * side * 0.72;
-      const tz = pz - fz * back - fx * side * 0.72;
+      // Le hibou vole sur le cote du personnage (un peu en retrait) pour ne pas le masquer ;
+      // les familiers au sol restent dans son dos, decales d'un demi-pas.
+      const back = owl ? 0.85 + idx * 0.5 : 1.35 + idx * 0.5;
+      const lat = owl ? 1.35 : 0.72;
+      let tx = px - fx * back + fz * side * lat;
+      let tz = pz - fz * back - fx * side * lat;
+      if (owl) {
+        // Le hibou vise toujours un point praticable : sur le pont plutot que dans l'eau.
+        const walkable = W.nearestWalkable(tx, tz, 0.26, 1.8);
+        if (walkable) {
+          tx = walkable.x;
+          tz = walkable.z;
+        }
+      }
       const dx = tx - rt.x;
       const dz = tz - rt.z;
       const dist = Math.hypot(dx, dz);
+      rt.targetDist = dist;
+      rt.targetX = tx;
+      rt.targetZ = tz;
+      rt.stepped = false;
       let moving = false;
       if (rt.hop > 0) rt.hop = Math.max(0, rt.hop - dt);
       if (dist > 0.45) {
-        const speed = Math.min(11, 4.2 + dist * 2.6);
+        const speed = owl ? Math.min(13, 6.4 + dist * 2.8) : Math.min(11, 4.2 + dist * 2.6);
         const step = Math.min(dist, speed * dt);
-        const nx = rt.x + (dx / dist) * step;
-        const nz = rt.z + (dz / dist) * step;
-        if (W.canStand(nx, nz, 0.26)) {
-          rt.x = nx;
-          rt.z = nz;
-        } else if (W.canStand(nx, rt.z, 0.26)) {
-          rt.x = nx;
-        } else if (W.canStand(rt.x, nz, 0.26)) {
-          rt.z = nz;
+        if (owl) {
+          const ux = dx / dist;
+          const uz = dz / dist;
+          let moved = false;
+          // Le hibou avance par sous-pas courts : il ne saute jamais par-dessus la zone a respecter
+          // autour du personnage ni par-dessus un obstacle.
+          let remaining = step;
+          for (let i = 0; i < 12 && remaining > 1e-4; i += 1) {
+            const s = Math.min(remaining, OWL_SUBSTEP);
+            remaining -= s;
+            const cur = Math.hypot(rt.x - px, rt.z - pz);
+            // En vol, le hibou ne s'approche jamais du personnage sous OWL_PLAYER_CLEARANCE.
+            const clear = (x: number, z: number): boolean => {
+              const dNext = Math.hypot(x - px, z - pz);
+              return dNext >= OWL_PLAYER_CLEARANCE || dNext >= cur;
+            };
+            // Le hibou reste sur les chemins praticables et peut en plus survoler la riviere.
+            const go = (x: number, z: number): boolean => W.canStand(x, z, 0.26) || owlOverWater(x, z);
+            const nx = rt.x + ux * s;
+            const nz = rt.z + uz * s;
+            if (go(nx, nz) && clear(nx, nz)) {
+              rt.x = nx;
+              rt.z = nz;
+              moved = true;
+              continue;
+            }
+            // Ligne droite genee : le hibou glisse d'abord le long de l'arc autour du personnage,
+            // dans le sens qui le rapproche de sa place, sans le traverser.
+            if (cur > 0.001) {
+              const rx = (rt.x - px) / cur;
+              const rz = (rt.z - pz) / cur;
+              const radial = ux * rx + uz * rz;
+              let tanX = ux - radial * rx;
+              let tanZ = uz - radial * rz;
+              const tanLen = Math.hypot(tanX, tanZ);
+              if (tanLen > 1e-4) {
+                tanX /= tanLen;
+                tanZ /= tanLen;
+                const radius = radial < 0 ? cur + Math.min(0.25, -radial * 0.6) : cur;
+                const ax = px + rx * radius + tanX * s;
+                const az = pz + rz * radius + tanZ * s;
+                if (go(ax, az) && Math.hypot(ax - px, az - pz) >= Math.min(cur, OWL_PLAYER_CLEARANCE + 0.02)) {
+                  rt.x = ax;
+                  rt.z = az;
+                  moved = true;
+                  continue;
+                }
+              }
+            }
+            // Sinon, glissement sur un axe le long d'un decor (comme les familiers au sol).
+            if (Math.abs(ux) > 1e-4 && go(nx, rt.z) && clear(nx, rt.z)) {
+              rt.x = nx;
+              moved = true;
+              continue;
+            }
+            if (Math.abs(uz) > 1e-4 && go(rt.x, nz) && clear(rt.x, nz)) {
+              rt.z = nz;
+              moved = true;
+              continue;
+            }
+            break;
+          }
+          rt.stepped = moved;
+        } else {
+          const nx = rt.x + (dx / dist) * step;
+          const nz = rt.z + (dz / dist) * step;
+          if (W.canStand(nx, nz, 0.26)) {
+            rt.x = nx;
+            rt.z = nz;
+          } else if (W.canStand(nx, rt.z, 0.26)) {
+            rt.x = nx;
+          } else if (W.canStand(rt.x, nz, 0.26)) {
+            rt.z = nz;
+          }
         }
         const tf = Math.atan2(dx, dz);
         rt.facing += shortAngle(rt.facing, tf) * Math.min(1, dt * 12);
@@ -1245,10 +1352,24 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
         const tf = Math.atan2(px - rt.x, pz - rt.z);
         rt.facing += shortAngle(rt.facing, tf) * Math.min(1, dt * 4);
       }
-      const y = W.groundHeight(rt.x, rt.z) + (rt.hop > 0 ? Math.sin((rt.hop / 0.5) * Math.PI) * 0.45 : 0);
-      rt.rig.group.position.set(rt.x, y, rt.z);
-      rt.rig.group.rotation.y = rt.facing;
-      rt.rig.update(dt, moving, 1.1);
+      const hopLift = rt.hop > 0 ? Math.sin((rt.hop / 0.5) * Math.PI) * 0.45 : 0;
+      if (owl) {
+        // Le hibou reste en vol tant que le personnage se deplace, tant qu'il n'a pas rejoint sa place
+        // (ou pendant son pouvoir) ; il se pose des que le personnage s'arrete et qu'il est arrive.
+        // Sans ce couplage au deplacement du personnage, il se poserait et redécollerait a chaque rattrapage.
+        const wantsFlight = playerMoving || dist > 0.45 || rt.hop > 0;
+        rt.rig.update(dt, wantsFlight, 1.1);
+        const altitude = OWL_CRUISE_ALTITUDE * owl.flightLevel();
+        owl.setAltitude(altitude);
+        const y = W.groundHeight(rt.x, rt.z) + altitude + hopLift;
+        rt.rig.group.position.set(rt.x, y, rt.z);
+        rt.rig.group.rotation.y = rt.facing;
+      } else {
+        const y = W.groundHeight(rt.x, rt.z) + hopLift;
+        rt.rig.group.position.set(rt.x, y, rt.z);
+        rt.rig.group.rotation.y = rt.facing;
+        rt.rig.update(dt, moving, 1.1);
+      }
     });
   };
 
@@ -1354,7 +1475,7 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     if (renardeauRig.group.visible) renardeauRig.update(dt, false);
     if (hibouRig.group.visible) hibouRig.update(dt, false);
 
-    stepFamiliars(dt);
+    stepFamiliars(dt, moving);
     stepOrbs(dt);
     stepMarkers(dt);
 
@@ -1703,6 +1824,37 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       }),
       revealZone: (id: RevealZoneId) => revealZone(id),
       readParchment: () => readParchment(),
+    },
+    canStandAt: (x: number, z: number, radius = 0.36) => W.canStand(x, z, radius),
+    // Familiers actifs : position, altitude au-dessus du sol et etat des ailes du hibou volant.
+    familiars: () => {
+      const s = state;
+      if (!s) return [];
+      return activeFamiliars(s)
+        .map((f) => {
+          const rt = familiarRuntimes.get(f.uid);
+          if (!rt) return null;
+          const g = rt.rig.group;
+          const ground = W.groundHeight(g.position.x, g.position.z);
+          return {
+            uid: f.uid,
+            species: f.species,
+            x: g.position.x,
+            y: g.position.y,
+            z: g.position.z,
+            ground,
+            altitude: g.position.y - ground,
+            flight: rt.owlFlight ? rt.owlFlight.flightLevel() : null,
+            wings: rt.owlFlight ? rt.owlFlight.wingPose() : null,
+            facing: rt.facing,
+            targetDist: rt.targetDist,
+            targetX: rt.targetX,
+            targetZ: rt.targetZ,
+            stepped: rt.stepped,
+            distPlayer: Math.hypot(g.position.x - s.player.x, g.position.z - s.player.z),
+          };
+        })
+        .filter((v): v is NonNullable<typeof v> => v !== null);
     },
     groundAtScreen: (clientX: number, clientY: number) => {
       const rect = renderer.domElement.getBoundingClientRect();

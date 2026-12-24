@@ -814,6 +814,76 @@ déplaçant le fond (les zones révélées sont hors du disque déjà exploré a
 révélation) ; les PNJ masqués restent comptés par le gameplay (portée d'interaction inchangée,
 seul l'affichage est masqué).
 
+### Familier hibou volant : vol en déplacement, pose à l'arrêt (2026-12-24, demande de Bruno)
+
+Demande de Bruno (dossier principal, branche `main`, non commité) :
+
+- le hibou familier vole quand il se déplace et se pose (ailes repliées, immobile) quand le
+  personnage s'arrête ; il ne marche jamais ;
+- en vol : ailes animées, hauteur crédible au-dessus du sol, suit le personnage sans le traverser
+  ni le masquer ;
+- transition vol ↔ posé continue, sans saut visible ;
+- hibou visible dans le cadre en 1280×720 et 820×1180 ;
+- périmètre : seul le familier hibou ; renardeau, PNJ, vue/brouillard et inventaire inchangés ;
+  le hibou perché sauvage garde son rendu ; pas de boucle de rendu supplémentaire et CPU au repos
+  inchangé ; les sauvegardes existantes se chargent.
+
+Réalisation :
+
+- **`app/src/render/characters/familiers.ts`** : `OWL_CRUISE_ALTITUDE = 1,15` (hauteur de vol,
+  unités monde) ; `addOwlBody` et `addOwlWingsFolded` extraits et réutilisés par `buildOwlRig`
+  (le hibou perché sauvage garde exactement le même modèle et le même `update`) ; nouvelle variante
+  `buildOwlFlightRig` (`OwlFlightRig`) : groupe `hibou-lanterne-vol`, ombre portée
+  `createBlobShadow(0.38)` qui reste plaquée au sol (elle redescend de `altitude / scale`, rétrécit
+  de 34 % et perd la moitié de son opacité à 1,15 u), deux ailes séparées pivotant à l'épaule
+  (±0,225 ; 0,54 ; −0,02), battement `(1,7 + sin(phase) × 0,55) × vol` à 17 rad/s, corps incliné
+  de 0,14 rad en vol ; niveau de vol lissé `flight += (cible − flight) × (1 − e^(−8,5·dt))` ; au
+  repos `restPose()` remet ailes, inclinaison et tangage à zéro et la phase n'avance plus (aucun
+  mouvement).
+- **`app/src/game.ts`** : champ `FamiliarRuntime.owlFlight` ; le hibou suiveur utilise
+  `buildOwlFlightRig({ scale: 0,82 })` ; place en vol `back = 0,85 + idx × 0,5`, `lat = 1,35` (sur
+  le côté et en retrait ; le renardeau garde 1,35 et 0,72), cible repliée par
+  `W.nearestWalkable(tx, tz, 0,26, 1,8)` pour viser le tablier du pont plutôt que l'eau ; vitesse
+  `min(13 ; 6,4 + dist × 2,8)` ; déplacement par sous-pas de 0,22 u (12 au plus) : ligne droite si
+  la case est praticable (`W.canStand` ou survol de la rivière et de ses berges `owlOverWater`,
+  bande `RIVER_HALF_WIDTH + 1,1`) et si le hibou ne s'approche pas du personnage sous
+  `OWL_PLAYER_CLEARANCE = 1,0`, sinon glissement sur l'arc autour du personnage (rayon
+  `cur + min(0,25 ; −radial × 0,6)` pour s'écarter), sinon glissement par axe, sinon arrêt ;
+  `wantsFlight = déplacement réel du personnage || dist > 0,45 || hop` : le hibou reste en vol
+  pendant toute la marche (sans se poser à chaque rattrapage de sa cible) et se pose dès que le
+  personnage s'arrête et qu'il est arrivé ; hauteur `groundHeight + 1,15 × flightLevel + hopLift` ;
+  le feu-follet du pouvoir part de 0,45 u au-dessus du hibou.
+- Débogage `window.__alessia` : `familiars()` (position, altitude, niveau de vol, ailes, distance à
+  la cible et au personnage), `canStandAt(x, z, r)`.
+
+Mesures (harnais `owl-check.mjs`, Chrome headless `--headless=new`, profil neuf, build de
+production servi par `vite preview`) :
+
+| Mesure | Bureau 1280×720 (souris) | Tablette 820×1180 (tactile CDP) |
+| --- | --- | --- |
+| À l'arrêt (posture) | posé à (−1,00 ; 7,43), altitude 0, vol 0, ailes 0 ; deux relevés à 0,39 s d'écart : dx = dz = dy = 0, ailes 0 | posé à (−1,02 ; 7,43), altitude 0, vol 0, ailes 0 ; delta 0 |
+| À l'arrêt (cadre) | distance au personnage 1,351 u ; centre écran (579 ; 377), boîte entièrement dans le cadre, pas de chevauchement avec la boîte du personnage | 1,383 u ; centre (339 ; 609), idem |
+| En marche (tap au sol, 5,29 u / 4,48 u parcourus) | 30 échantillons (~50 ms) : 30/30 dans le cadre ; altitude max 1,146 u | 28 échantillons : 28/28 dans le cadre ; altitude max 1,146 u |
+| Vol continu pendant la marche | aucun retour sous 0,5 après le décollage (0 plongée) ; niveau de vol minimal 0,764 en marche | 0 plongée ; minimum 0,775 |
+| Battement des ailes | amplitude 1,018 rad (gauche/droite symétriques) | 1,053 rad |
+| Transition (montée / descente) | écart d'altitude maximal entre échantillons 0,113 u (≤ 1,88 u/s) ; à l'arrivée altitude 0, vol 0, ailes 0 | 0,101 u (≤ 1,44 u/s) ; idem |
+| Chevauchement des boîtes projetées | 3 échantillons (0–0,13 s) au décollage, le temps que le hibou passe derrière le personnage (le personnage reste au premier plan) ; captures de déplacement sans chevauchement | 3 échantillons (0–0,14 s) ; idem |
+| Traversée de la rivière (nord → sud du pont) | 1,79 s, 16 relevés, arrivée z −16,21, posé | 1,49 s, 13 relevés, arrivée z −16,11, posé |
+| Sauvegarde rechargée (« Continuer ») | hibou présent, posé (altitude 0, distance à la cible 0,27) | idem (0,42) |
+| Hibou perché sauvage | visible (`objects.hibou = true`), aucun familier ; capture 211 identique à 206 | — |
+| CPU au repos (écran de création, 10 s après 30 s de stabilisation) | CDP : `TaskDuration` 0,001 s / 10 s, `ScriptDuration` 0, `LayoutCount` 0, 1 rendu d'aperçu ; processus 0,16 s / 10,32 s (1,5 % d'un cœur : browser 0,09, renderer 0,06, GPU 0,00) | — |
+| Erreurs console | 0 (hors `favicon.ico` 404, préexistante) | 0 (hors `favicon.ico` 404) |
+
+- `tsc --noEmit` et `npm run build` passent ; aucune erreur console pendant les harnais.
+- Captures de la passe : 204–213 (avant 204–208 sur le build d'origine, après 209–213).
+
+Non vérifié : tablette physique (tap tactile simulé par CDP) ; téléphone 390×844 ; la montée au
+décollage n'a pas été capturée image par image (une capture d'écran prend ~0,6 s) : elle est
+mesurée par la trace (~0,25 s pour atteindre l'altitude de croisière) ; le hibou perché sauvage
+n'est pas recapturé sur tablette (bureau seul, comme lors de la passe précédente) ; le pompage
+en marche a été corrigé après observation de la trace (le hibou se posait à chaque rattrapage de
+sa place) ; le hibou peut momentanément passer derrière le personnage au décollage.
+
 ### Non vérifié / limites connus
 
 - Pas de test sur tablette physique : le tactile est simulé (événements pointeur tactiles).
@@ -933,4 +1003,12 @@ seul l'affichage est masqué).
 | `192-dialogue-zone-connue-1280x720.png` | (f) Réplique de l'Ancienne Sayuri : bannière « Zone révélée », sanctuaire connu (voile + pointillés) |
 | `193-ancienne-sauvegarde-1280x720.png` | (g) Ancienne sauvegarde chargée : « Partie restaurée. », disque exploré autour de la position sauvegardée, brume au-delà |
 | `194-defaut-sans-brume-820x1180.png` … `203-ancienne-sauvegarde-820x1180.png` | Mêmes 10 vues en 820×1180 (tablette, tactile CDP) : défaut, fond déplacé, retour, glissé tactile, PNJ, zone masquée, zone explorée, parchemin, dialogue, ancienne sauvegarde |
+| `204-deplacement-1280x720.png` | Avant : hibou familier au sol (il marche) pendant le déplacement du personnage, 1280×720 |
+| `205-arret-1280x720.png` | Avant : hibou familier posé à l'arrêt, 1280×720 |
+| `206-hibou-perche-1280x720.png` | Avant : hibou perché sauvage du sanctuaire (modèle d'origine) |
+| `207-deplacement-820x1180.png`, `208-arret-820x1180.png` | Avant, tablette 820×1180 : déplacement et arrêt |
+| `209-deplacement-1280x720.png` | Après : hibou en vol, ailes déployées, à côté du personnage en marche, 1280×720 |
+| `210-arret-1280x720.png` | Après : hibou posé au sol, ailes repliées, à l'arrêt, 1280×720 |
+| `211-hibou-perche-1280x720.png` | Après : hibou perché sauvage du sanctuaire, rendu inchangé |
+| `212-deplacement-820x1180.png`, `213-arret-820x1180.png` | Après, tablette 820×1180 : vol en marche et pose à l'arrêt |
 | `prototype-iso.png` | Ancien prototype isométrique (avant MVP) |
