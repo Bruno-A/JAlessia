@@ -192,6 +192,10 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
   let lastSaveKind: "auto" | "manual" | null = null;
   let saveWrites = 0;
   let elapsed = 0;
+  // Dernier pas de deplacement (lecture de debogage : arrivee, orientation, marche/repos).
+  let lastStepMoving = false;
+  let lastStepSpeed = 0;
+  let lastStepDt = 0;
   const interactables: Interactable[] = [];
   const interactableById = new Map<string, Interactable>();
 
@@ -1150,6 +1154,11 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
 
     let dirX = 0;
     let dirZ = 0;
+    // Avance restante le long de la direction (borne le pas pour ne jamais depasser la cible)
+    // et composantes restantes par axe (borne le glissement le long d'un decor).
+    let remaining = Infinity;
+    let remX = Infinity;
+    let remZ = Infinity;
     if (kx !== 0 || kz !== 0) {
       const fwd = cameraRig.groundForward();
       const right = cameraRig.groundRight();
@@ -1178,6 +1187,9 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       } else {
         dirX = dx / dist;
         dirZ = dz / dist;
+        remaining = dist;
+        remX = Math.abs(dx);
+        remZ = Math.abs(dz);
       }
     }
 
@@ -1185,18 +1197,25 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       return { moving: false, speed: 0 };
     }
 
-    const step = PLAYER_SPEED * dt;
-    let nx = px + dirX * step;
-    let nz = pz + dirZ * step;
+    // Pas borne par la distance restante : sur une image lente (dt eleve), le personnage s'arrete
+    // sur sa cible au lieu de la depasser puis de repartir en sens inverse image apres image.
+    const step = Math.min(remaining, PLAYER_SPEED * dt);
+    const sx = dirX * step;
+    const sz = dirZ * step;
+    const nx = px + sx;
+    const nz = pz + sz;
+    let movedX = 0;
+    let movedZ = 0;
     if (W.canStand(nx, nz, 0.36)) {
-      state.player.x = nx;
-      state.player.z = nz;
-    } else if (W.canStand(nx, pz, 0.36)) {
-      state.player.x = nx;
-    } else if (W.canStand(px, nz, 0.36)) {
-      state.player.z = nz;
-    } else {
-      // Bloque : on abandonne la destination et l'interaction en attente.
+      movedX = sx;
+      movedZ = sz;
+    } else if (Math.abs(dirX) > 1e-4 && Math.abs(sx) <= remX + 1e-9 && W.canStand(nx, pz, 0.36)) {
+      movedX = sx;
+    } else if (Math.abs(dirZ) > 1e-4 && Math.abs(sz) <= remZ + 1e-9 && W.canStand(px, nz, 0.36)) {
+      movedZ = sz;
+    }
+    if (movedX === 0 && movedZ === 0) {
+      // Bloque (aucun axe libre) : on abandonne la destination et l'interaction en attente.
       if (moveTarget) {
         moveTarget = null;
         destMarker.set(null);
@@ -1204,8 +1223,11 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       pendingInteract = null;
       return { moving: false, speed: 0 };
     }
+    state.player.x = px + movedX;
+    state.player.z = pz + movedZ;
 
-    const targetFacing = Math.atan2(dirX, dirZ);
+    // Orientation prise sur le deplacement reellement effectue (et non sur la direction visee).
+    const targetFacing = Math.atan2(movedX, movedZ);
     playerFacing += shortAngle(playerFacing, targetFacing) * Math.min(1, dt * 14);
     state.player.facing = playerFacing;
 
@@ -1458,6 +1480,9 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       stepResult = stepPlayer(dt);
     }
     const moving = stepResult.moving;
+    lastStepMoving = stepResult.moving;
+    lastStepSpeed = stepResult.speed;
+    lastStepDt = dt;
 
     // Memoire d'exploration : marque le disque vu autour du personnage quand il s'est deplace.
     if (viewMask.explore(state.player.x, state.player.z)) {
@@ -1826,6 +1851,21 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       readParchment: () => readParchment(),
     },
     canStandAt: (x: number, z: number, radius = 0.36) => W.canStand(x, z, radius),
+    // Deplacement du personnage : position, cible en cours, distance restante, orientation, pas.
+    player: () => {
+      if (!state) return null;
+      return {
+        x: state.player.x,
+        z: state.player.z,
+        facing: playerFacing,
+        moving: lastStepMoving,
+        speed: lastStepSpeed,
+        dt: lastStepDt,
+        target: moveTarget ? { x: moveTarget.x, z: moveTarget.z } : null,
+        targetDist: moveTarget ? Math.hypot(moveTarget.x - state.player.x, moveTarget.z - state.player.z) : null,
+        pendingInteract,
+      };
+    },
     // Familiers actifs : position, altitude au-dessus du sol et etat des ailes du hibou volant.
     familiars: () => {
       const s = state;

@@ -884,6 +884,75 @@ n'est pas recapturé sur tablette (bureau seul, comme lors de la passe précéde
 en marche a été corrigé après observation de la trace (le hibou se posait à chaque rattrapage de
 sa place) ; le hibou peut momentanément passer derrière le personnage au décollage.
 
+### Arrivée au point de destination : plus de basculement de sens (2026-12-27, signalement de Bruno)
+
+Signalement de Bruno (dossier principal, branche `main`, commit de départ `9854516`) : en déplaçant
+le personnage, quand il arrive au point de destination, il lui arrive de « ne pas trouver sa
+position » et de basculer de sens en continu (gauche/droite), de façon intermittente.
+
+Cause (reproduite par une trace image par image de position, cible, distance restante, orientation,
+état marche/repos et pas de temps) :
+
+- **`app/src/game.ts`, `stepPlayer`** : le pas valait `PLAYER_SPEED × dt` (5,4 u/s) sans être borné
+  par la distance restante, alors que le seuil d'arrivée est 0,1 u. Dès qu'une image dure plus de
+  0,037 s (pas > 0,2 u), le dernier pas peut dépasser la cible de plus de 0,1 u : le personnage
+  repart alors en sens inverse, dépasse à nouveau la cible, et ainsi de suite tant que les images
+  restent lentes. L'orientation bascule de π à chaque image (`min(1, dt × 14)` sature à dt ≥ 0,071 s).
+  C'est intermittent parce que cela ne se produit que sur une suite d'images lentes (appareil
+  chargé, passage du ramasse-miettes, onglet ralenti) au moment précis de l'arrivée.
+- Reproduction avant correction : à 30 i/s (bureau), un tap à 0,9 u a donné deux cycles complets
+  (distance restante 0,3618 → 0,1782 → 0,3618 → 0,1782 → 0,0016 u ; orientation 1,164 → −1,9776 →
+  1,164 → −0,3006 rad ; `dt` = 0,1 s sur quatre images puis 0,033 s). Avec des images lentes
+  forcées (boucle occupée de 70 ms par image, 13–15 i/s, `dt` 0,08–0,1 s), 2 arrivées sur 6 ont
+  basculé : une avec un retournement (saut d'orientation de 2,93 rad), une avec 6 retournements
+  consécutifs (trajet 2,56 × la distance directe, saut d'orientation de 2,93 rad).
+- Défaut voisin corrigé au passage : le glissement par axe acceptait un déplacement nul
+  (`nz == pz`) quand la direction était alignée sur un axe et l'obstacle en face. Contre un
+  obstacle, `moving` restait vrai sans aucun déplacement : le personnage marchait sur place
+  indéfiniment (constaté sur le scénario « obstacle », bloqué à 0,585 u de sa cible, cible jamais
+  abandonnée).
+
+Correction (`app/src/game.ts` seulement) :
+
+- pas borné par la distance restante : `step = Math.min(remaining, PLAYER_SPEED × dt)` ; le
+  personnage s'arrête exactement sur sa destination au lieu de la dépasser ;
+- glissement le long d'un décor borné par la distance restante de l'axe (`|sx| ≤ |dx|`,
+  `|sz| ≤ |dz|`) et ignoré si la composante de direction est nulle ; si aucun axe ne donne de
+  déplacement, la destination et l'interaction en attente sont abandonnées et `moving` vaut faux
+  (fini la marche sur place) ;
+- orientation prise sur le déplacement réellement effectué (`Math.atan2(movedX, movedZ)`) ;
+- lecture de débogage `player()` (position, cible, distance restante, orientation, marche/repos,
+  pas de temps) ; rien de changé au clavier, au tap, aux interactions, à la caméra, aux familiers
+  ni à la sauvegarde ; aucune boucle de rendu ajoutée.
+
+Mesures (harnais `walk-check.mjs`, Chrome headless, profil neuf, build de production servi par
+`vite preview` ; scénarios proche ~0,9 u, moyen ~3 u, loin ~9 u, obstacle (ligne droite bloquée),
+bord de carte, et série de 6 arrivées proches de 0,9 à 2,15 u ; « images lentes » = boucle occupée
+de 70 ms par image, ~15 i/s, `dt` jusqu'à 0,1 s, pas jusqu'à 0,54 u) :
+
+| Mesure | Bureau 1280×720 | Tablette 820×1180 (tactile CDP) |
+| --- | --- | --- |
+| Avant, 30 i/s, arrivée proche | 2 cycles de bascule (distance 0,3618 ↔ 0,1782 u, orientation 1,164 ↔ −1,9776 rad) | — |
+| Avant, images lentes, série de 6 arrivées | 2/6 basculent : 1 retournement (saut 2,93 rad) ; 6 retournements consécutifs (trajet 2,56 × la distance) | — |
+| Après, 30 i/s, série de 6 arrivées | 6/6 stabilisées : 0 retournement, trajet = distance, aucun mouvement ni rotation ensuite | 6/6 idem |
+| Après, images lentes, série de 6 arrivées | 6/6 stabilisées : 0 retournement | 6/6 idem |
+| Après, 30 i/s : proche / moyen / loin / bord | arrivée exacte sur la destination (écart ≤ 0,002 u) ; immobile et orientation constante après l'arrivée (derniers 500 ms : 0,000 u, 0,000 rad) | écart 0 u ; idem |
+| Après, images lentes : proche / moyen / loin / bord | écart 0 u malgré des pas de 0,54 u ; 0 retournement | écart 0 u ; idem |
+| Après, obstacle (ligne droite bloquée) | destination abandonnée à 0,61 u (30 i/s) / 1,51 u (images lentes), `moving` faux : arrêt net, plus de marche sur place | 0,59 u / 0,77 u ; `moving` faux |
+| Non-régression familier hibou (`owl-check.mjs`) | vol continu en marche, pose immobile à l'arrêt, traversée de la rivière, rechargement : identiques à la passe précédente | — |
+| Erreurs console | 0 (hors `favicon.ico` 404, préexistante) | 0 (hors `favicon.ico` 404) |
+
+- `tsc --noEmit` et `npm run build` passent.
+- Captures de la passe : 214 (arrivée sur la destination, bureau), 215 (idem tablette), 216 (arrêt
+  devant un obstacle, bureau). Le basculement lui-même n'a pas pu être figé sur une capture
+  (une capture d'écran prend ~0,6 s) : il est établi par les traces.
+
+Non vérifié : tablette physique (tap tactile simulé par CDP) ; téléphone 390×844 ; le clavier
+(relatif à la caméra) n'a pas été retesté sur ce harnais, son code de pas n'a pas changé hormis
+le glissement par axe ; la reproduction sur la machine de Bruno n'a pas été refaite dans son
+navigateur (le signalement a été reproduit en headless sous les mêmes conditions d'images
+lentes).
+
 ### Non vérifié / limites connus
 
 - Pas de test sur tablette physique : le tactile est simulé (événements pointeur tactiles).
@@ -1011,4 +1080,7 @@ sa place) ; le hibou peut momentanément passer derrière le personnage au déco
 | `210-arret-1280x720.png` | Après : hibou posé au sol, ailes repliées, à l'arrêt, 1280×720 |
 | `211-hibou-perche-1280x720.png` | Après : hibou perché sauvage du sanctuaire, rendu inchangé |
 | `212-deplacement-820x1180.png`, `213-arret-820x1180.png` | Après, tablette 820×1180 : vol en marche et pose à l'arrêt |
+| `214-arrivee-destination-1280x720.png` | Arrivée stabilisée sur la destination (bureau 1280×720), personnage immobile |
+| `215-arrivee-destination-820x1180.png` | Arrivée stabilisée sur la destination (tablette 820×1180) |
+| `216-arret-obstacle-1280x720.png` | Arrêt devant un obstacle : destination abandonnée, personnage immobile (plus de marche sur place) |
 | `prototype-iso.png` | Ancien prototype isométrique (avant MVP) |
