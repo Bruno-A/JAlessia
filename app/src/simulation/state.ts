@@ -5,11 +5,11 @@
 
 import {
   FUR_ROUX, FUR_ARGENTE, FUR_AMBRE, FUR_NUIT, ROBE_CORAIL, ROBE_INDIGO, ROBE_PRUNE, ROBE_MOUSSE, SASH_GOLD,
-  SASH_CREAM, SASH_ROSE, ROBE_TEAL, HIBOU_OCRE, HIBOU_NEIGE, HIBOU_NUIT, ITEM_BAIE, ITEM_HERBE, INK,
+  SASH_CREAM, SASH_ROSE, ROBE_TEAL, HIBOU_OCRE, HIBOU_NEIGE, HIBOU_NUIT, ITEM_BAIE, ITEM_HERBE, ITEM_THE, INK,
 } from "../palette";
 import { createExploredGrid, encodeExplored, exploredGridFrom } from "./exploration";
 
-export type ItemId = "baie" | "herbe";
+export type ItemId = "baie" | "herbe" | "the";
 
 export interface ItemDef {
   name: string;
@@ -21,9 +21,10 @@ export interface ItemDef {
 export const ITEMS: Record<ItemId, ItemDef> = {
   baie: { name: "Baie de renard", desc: "Une baie sucrée qui amadoue les familiers.", color: ITEM_BAIE, glyph: "●" },
   herbe: { name: "Herbe-lune", desc: "Plante lunaire du Bois du Grand Renard.", color: ITEM_HERBE, glyph: "✿" },
+  the: { name: "Feuille de thé", desc: "Une jeune feuille parfumée cueillie sur les théiers du verger.", color: ITEM_THE, glyph: "❧" },
 };
 
-export type QuestId = "q1" | "q2" | "q3" | "q4";
+export type QuestId = "q1" | "q2" | "q3" | "q4" | "q5" | "q6" | "q7" | "q8" | "q9" | "q10";
 export type QuestStatus = "locked" | "available" | "active" | "ready" | "done";
 
 export interface QuestDef {
@@ -68,9 +69,57 @@ export const QUESTS: Record<QuestId, QuestDef> = {
     summary: "Éveiller les trois braseros du sanctuaire avec votre familier.",
     rewards: { kobans: 60, xp: 120 },
   },
+  q5: {
+    id: "q5",
+    title: "Le thé des vergers",
+    giver: "yuzu",
+    giverName: "Yuzu",
+    summary: "Récolter quatre feuilles de thé sur les théiers du verger, à l'ouest du village.",
+    rewards: { kobans: 25, xp: 35, items: [{ id: "baie", count: 1 }] },
+  },
+  q6: {
+    id: "q6",
+    title: "Le chant des carillons",
+    giver: "haru",
+    giverName: "Haru",
+    summary: "Faire chanter les trois carillons de la colline avec le Souffle.",
+    rewards: { kobans: 40, xp: 70 },
+  },
+  q7: {
+    id: "q7",
+    title: "Les fleurs de lune",
+    giver: "aki",
+    giverName: "Aki",
+    summary: "Faire éclore les trois fleurs de lune des sources avec la Lueur.",
+    rewards: { kobans: 45, xp: 80, items: [{ id: "herbe", count: 2 }] },
+  },
+  q8: {
+    id: "q8",
+    title: "Le grand brouillard",
+    giver: "nao",
+    giverName: "Nao l'éclaireuse",
+    summary: "Dissiper les trois nappes de brume avec le Souffle.",
+    rewards: { kobans: 40, xp: 65 },
+  },
+  q9: {
+    id: "q9",
+    title: "Le hibou-lanterne",
+    giver: "tamako",
+    giverName: "Tamako",
+    summary: "Apprivoiser le hibou-lanterne posé sur sa souche, près du sanctuaire.",
+    rewards: { kobans: 35, xp: 60, items: [{ id: "baie", count: 2 }] },
+  },
+  q10: {
+    id: "q10",
+    title: "Les lanternes des sources",
+    giver: "aki",
+    giverName: "Aki",
+    summary: "Rallumer les trois lanternes des sources avec le Feu-follet.",
+    rewards: { kobans: 50, xp: 90 },
+  },
 };
 
-export const QUEST_ORDER: QuestId[] = ["q1", "q2", "q3", "q4"];
+export const QUEST_ORDER: QuestId[] = ["q1", "q2", "q5", "q3", "q4", "q9", "q6", "q7", "q8", "q10"];
 
 export interface Objective {
   text: string;
@@ -303,7 +352,16 @@ export const BUSH_BERRIES = 2;
 export const HERBS_NEEDED = 4;
 export const LANTERNS_TOTAL = 3;
 export const BRAZIERS_TOTAL = 3;
+export const TEA_TOTAL = 4;
+export const CHIMES_TOTAL = 3;
+export const FLOWERS_TOTAL = 3;
+export const MISTS_TOTAL = 3;
+export const SOURCE_LANTERNS_TOTAL = 3;
 export const SELL_FAMILIAR_PRICE = FAMILIAR_SELL_PRICE;
+
+/** Sorts du sorcier : Feu-follet (lanternes), Souffle (carillons, brumes), Lueur (fleurs de lune). */
+export type SpellId = "feu" | "souffle" | "lueur";
+export const SPELL_IDS: SpellId[] = ["feu", "souffle", "lueur"];
 
 // --- Etat -------------------------------------------------------------------------------
 
@@ -338,7 +396,18 @@ export function createInitialState(character: CharacterInfo, playerPos = { x: 0,
     xp: 0,
     level: 1,
     inventory: { baie: START_BAIES },
-    quests: { q1: "available", q2: "available", q3: "locked", q4: "locked" },
+    quests: {
+      q1: "available",
+      q2: "available",
+      q3: "locked",
+      q4: "locked",
+      q5: "available",
+      q6: "locked",
+      q7: "locked",
+      q8: "locked",
+      q9: "locked",
+      q10: "locked",
+    },
     flags: {},
     familiars: [],
     bellOwned: false,
@@ -351,6 +420,11 @@ export function createInitialState(character: CharacterInfo, playerPos = { x: 0,
   for (let i = 0; i < 5; i += 1) state.flags[`herb_${i}`] = 0;
   for (let i = 0; i < 4; i += 1) state.flags[`bush_${i}`] = BUSH_BERRIES;
   for (let i = 0; i < 3; i += 1) state.flags[`brazier_${i}`] = 0;
+  for (let i = 0; i < TEA_TOTAL; i += 1) state.flags[`the_${i}`] = 0;
+  for (let i = 0; i < CHIMES_TOTAL; i += 1) state.flags[`chime_${i}`] = 0;
+  for (let i = 0; i < FLOWERS_TOTAL; i += 1) state.flags[`flower_${i}`] = 0;
+  for (let i = 0; i < MISTS_TOTAL; i += 1) state.flags[`mist_${i}`] = 0;
+  for (let i = 0; i < SOURCE_LANTERNS_TOTAL; i += 1) state.flags[`slantern_${i}`] = 0;
   state.flags.baies_renardeau = 0;
   state.flags.baies_hibou = 0;
   return state;
@@ -415,6 +489,26 @@ export function litBraziers(state: GameState): number {
   return countFlag(state, "brazier", BRAZIERS_TOTAL);
 }
 
+export function teaTaken(state: GameState): number {
+  return countFlag(state, "the", TEA_TOTAL);
+}
+
+export function chimesRung(state: GameState): number {
+  return countFlag(state, "chime", CHIMES_TOTAL);
+}
+
+export function flowersBloomed(state: GameState): number {
+  return countFlag(state, "flower", FLOWERS_TOTAL);
+}
+
+export function mistsCleared(state: GameState): number {
+  return countFlag(state, "mist", MISTS_TOTAL);
+}
+
+export function sourceLanternsLit(state: GameState): number {
+  return countFlag(state, "slantern", SOURCE_LANTERNS_TOTAL);
+}
+
 export function renardeauTamed(state: GameState): boolean {
   return (state.flags.renardeau_tamed ?? 0) > 0;
 }
@@ -444,7 +538,34 @@ export function refreshQuests(state: GameState): QuestId[] {
   check("q2", herbsTaken(state) >= HERBS_NEEDED);
   check("q3", renardeauTamed(state));
   check("q4", litBraziers(state) >= BRAZIERS_TOTAL);
+  check("q5", teaTaken(state) >= TEA_TOTAL);
+  check("q6", chimesRung(state) >= CHIMES_TOTAL);
+  check("q7", flowersBloomed(state) >= FLOWERS_TOTAL);
+  check("q8", mistsCleared(state) >= MISTS_TOTAL);
+  check("q9", hibouTamed(state));
+  check("q10", sourceLanternsLit(state) >= SOURCE_LANTERNS_TOTAL);
   return becameReady;
+}
+
+/**
+ * Ouvre les quetes dont le prealable est deja accompli (drapeaux ou quetes terminees).
+ * Idempotent : sert aussi a la mise a niveau douce des anciennes sauvegardes.
+ */
+export function reconcileUnlocks(state: GameState): void {
+  const open = (id: QuestId) => {
+    if (state.quests[id] === "locked") state.quests[id] = "available";
+  };
+  if (state.quests.q1 === "done") open("q3");
+  if (state.quests.q3 === "done") {
+    open("q4");
+    open("q9");
+  }
+  if (state.quests.q4 === "done") {
+    open("q6");
+    open("q7");
+  }
+  if (state.quests.q6 === "done") open("q8");
+  if (state.quests.q7 === "done") open("q10");
 }
 
 export function acceptQuest(state: GameState, id: QuestId): boolean {
@@ -472,9 +593,8 @@ export function finishQuest(state: GameState, id: QuestId): QuestRewardSummary |
   state.level = levelForXp(state.xp);
   const items = def.rewards.items ?? [];
   for (const it of items) addItem(state, it.id, it.count);
-  // Deblocages
-  if (id === "q1" && state.quests.q3 === "locked") state.quests.q3 = "available";
-  if (id === "q3" && state.quests.q4 === "locked") state.quests.q4 = "available";
+  // Deblocages (chaine des quetes, y compris les nouvelles)
+  reconcileUnlocks(state);
   return { kobans: def.rewards.kobans, xp: def.rewards.xp, items, leveledUp: state.level > before, newLevel: state.level };
 }
 
@@ -509,6 +629,49 @@ export function getObjectives(state: GameState, id: QuestId): Objective[] {
       return [
         { text: "Éveiller les braseros du sanctuaire avec votre familier (R)", current: lit, total: BRAZIERS_TOTAL, done: lit >= BRAZIERS_TOTAL, count: true },
         { text: "Revenir voir l'Ancienne Sayuri", current: 0, total: 1, done: false },
+      ];
+    }
+    case "q5": {
+      const tea = Math.min(TEA_TOTAL, teaTaken(state));
+      return [
+        { text: "Cueillir des feuilles de thé sur les théiers du verger", current: tea, total: TEA_TOTAL, done: tea >= TEA_TOTAL, count: true },
+        { text: "Rapporter les feuilles à Yuzu, au salon de thé", current: 0, total: 1, done: false },
+      ];
+    }
+    case "q6": {
+      const rung = Math.min(CHIMES_TOTAL, chimesRung(state));
+      return [
+        { text: "Faire chanter les carillons de la colline avec le Souffle (G)", current: rung, total: CHIMES_TOTAL, done: rung >= CHIMES_TOTAL, count: true },
+        { text: "Revenir voir Haru, sur la colline", current: 0, total: 1, done: false },
+      ];
+    }
+    case "q7": {
+      const bloom = Math.min(FLOWERS_TOTAL, flowersBloomed(state));
+      return [
+        { text: "Faire éclore les fleurs de lune avec la Lueur (H)", current: bloom, total: FLOWERS_TOTAL, done: bloom >= FLOWERS_TOTAL, count: true },
+        { text: "Revenir voir Aki, aux sources", current: 0, total: 1, done: false },
+      ];
+    }
+    case "q8": {
+      const cleared = Math.min(MISTS_TOTAL, mistsCleared(state));
+      return [
+        { text: "Dissiper les nappes de brume avec le Souffle (G)", current: cleared, total: MISTS_TOTAL, done: cleared >= MISTS_TOTAL, count: true },
+        { text: "Revenir voir Nao l'éclaireuse, au bocage", current: 0, total: 1, done: false },
+      ];
+    }
+    case "q9": {
+      const tamed = hibouTamed(state);
+      const progress = tamed ? 2 : Math.min(2, state.flags.baies_hibou ?? 0);
+      return [
+        { text: "Apprivoiser le hibou-lanterne avec des baies", current: progress, total: 2, done: tamed, count: true },
+        { text: "Revenir voir Tamako à l'animalerie", current: 0, total: 1, done: false },
+      ];
+    }
+    case "q10": {
+      const lit = Math.min(SOURCE_LANTERNS_TOTAL, sourceLanternsLit(state));
+      return [
+        { text: "Rallumer les lanternes des sources avec Feu-follet (F)", current: lit, total: SOURCE_LANTERNS_TOTAL, done: lit >= SOURCE_LANTERNS_TOTAL, count: true },
+        { text: "Revenir voir Aki, aux sources", current: 0, total: 1, done: false },
       ];
     }
   }
@@ -707,7 +870,10 @@ export function normalizeState(raw: GameState): GameState {
   merged.bellOwned = Boolean(raw.bellOwned);
   merged.bellEquipped = Boolean(raw.bellEquipped);
   // Ancienne sauvegarde (sans memoire d'exploration) : le terrain autour du personnage est considere comme explore.
+  // Une grille de l'ancien monde (72 x 74) est remappee exactement vers la grille agrandie.
   merged.explored = encodeExplored(exploredGridFrom(raw.explored, merged.player.x, merged.player.z));
+  // Ouvre les quetes dont le prealable est deja rempli (sauvegardes d'avant l'extension comprises).
+  reconcileUnlocks(merged);
   return merged;
 }
 

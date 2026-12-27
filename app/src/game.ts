@@ -9,15 +9,23 @@ import { buildStaticWorld } from "./render/world/buildWorld";
 import {
   buildBrazier,
   buildBush,
+  buildChime,
   buildHerb,
+  buildMist,
+  buildMoonFlower,
   buildQuestLantern,
   buildScroll,
+  buildTeaBush,
   createGlowSprite,
   createMarker,
   type BushRig,
+  type ChimeRig,
   type HerbRig,
   type LitRig,
   type MarkerSprite,
+  type MistRig,
+  type MoonFlowerRig,
+  type TeaRig,
 } from "./render/world/dynamic";
 import { buildKitsuneRig, type CharacterRig } from "./render/characters/kitsune";
 import { buildFoxCubRig, buildOwlFlightRig, buildOwlRig, OWL_CRUISE_ALTITUDE } from "./render/characters/familiers";
@@ -29,14 +37,21 @@ import { REVEAL_ZONES, VIEW_RADIUS, encodeExplored, exploredGridFrom, type Revea
 import * as W from "./simulation/worldData";
 import {
   BRAZIERS_TOTAL,
+  CHIMES_TOTAL,
   FAMILIAR_SELL_PRICE,
   FAMILIAR_SPECIES,
+  FLOWERS_TOTAL,
   ITEMS,
   LANTERNS_TOTAL,
   MAX_WARDROBE,
+  MISTS_TOTAL,
   PRESETS,
   QUESTS,
+  QUEST_ORDER,
   SHOP_BAIE_PRICE,
+  SOURCE_LANTERNS_TOTAL,
+  SPELL_IDS,
+  TEA_TOTAL,
   SHOP_BELL_PRICE,
   acceptQuest,
   activeFamiliars,
@@ -66,6 +81,7 @@ import {
   type GameState,
   type OutfitLook,
   type QuestId,
+  type SpellId,
 } from "./simulation/state";
 
 // --- Types internes ---------------------------------------------------------------------
@@ -114,12 +130,37 @@ interface Orb {
   to: THREE.Vector3;
   t: number;
   dur: number;
+  delay: number;
+  glowBase: number;
   onArrive: () => void;
+}
+
+/** Cible d'un sort : lanterne, lanterne des sources, carillon, brume ou fleur de lune. */
+interface SpellTarget {
+  id: string;
+  spell: SpellId;
+  x: number;
+  z: number;
+  y: number;
+  active(): boolean;
+  apply(): void;
 }
 
 const PLAYER_SPEED = 5.4;
 const SPELL_COOLDOWN = 0.8;
 const SPELL_RANGE = 5.6;
+/** Couleur de l'orbe de chaque sort (pastel, coherente avec la palette). */
+const SPELL_ORB_COLOR: Record<SpellId, string> = {
+  feu: "#ffe9a8",
+  souffle: "#d9f3e6",
+  lueur: "#d6e4ff",
+};
+/** Aide affichee seulement quand la quete du sort est en cours et qu'aucune cible n'est a portee. */
+const SPELL_HINT: Record<SpellId, string> = {
+  feu: "Approchez-vous d'une lanterne éteinte (F).",
+  souffle: "Approchez-vous d'un carillon ou d'une nappe de brume (G).",
+  lueur: "Approchez-vous d'une fleur de lune (H).",
+};
 const FAMILIAR_COOLDOWN = 2.4;
 const FAMILIAR_COOLDOWN_BELL = 1.0;
 const FAMILIAR_RANGE = 5.2;
@@ -182,7 +223,7 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
   let nearestInteractable: Interactable | null = null;
   let dialogNode: DialogNode | null = null;
   let dialogNpcId: string | null = null;
-  let spellCooldown = 0;
+  const spellCooldowns: Record<SpellId, number> = { feu: 0, souffle: 0, lueur: 0 };
   let familiarCooldown = 0;
   let famCooldownMax = FAMILIAR_COOLDOWN;
   let saveTimer = 0;
@@ -207,8 +248,10 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
   };
 
   // --- Cibles dynamiques ---
+  const spellTargets: SpellTarget[] = [];
   const lanternRigs: LitRig[] = [];
   const lanternMarkers: MarkerSprite[] = [];
+  const lanternTargets: SpellTarget[] = [];
   W.QUEST_LANTERNS.forEach((pos, i) => {
     const rig = buildQuestLantern(pos.x, pos.z);
     scene.add(rig.group);
@@ -217,6 +260,17 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     marker.sprite.position.set(0, 2.75, 0);
     rig.group.add(marker.sprite);
     lanternMarkers.push(marker);
+    const target: SpellTarget = {
+      id: `lantern_${i}`,
+      spell: "feu",
+      x: pos.x,
+      z: pos.z,
+      y: 1.4,
+      active: () => state !== null && !state.flags[`lantern_${i}`],
+      apply: () => lightLanternNow(i),
+    };
+    lanternTargets.push(target);
+    spellTargets.push(target);
     registerInteractable({
       id: `lantern_${i}`,
       x: pos.x,
@@ -225,10 +279,7 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       root: rig.group,
       active: () => state !== null && !state.flags[`lantern_${i}`],
       label: () => "Allumer la lanterne (Feu-follet)",
-      act: () => {
-        if (spellCooldown > 0) return;
-        castSpellAtLantern(i);
-      },
+      act: () => castSpellOnTarget(lanternTargets[i]),
     });
   });
 
@@ -290,6 +341,169 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       active: () => state !== null && !state.flags[`brazier_${i}`],
       label: () => (activeFamiliars(state!).length > 0 ? "Éveiller le brasero avec le familier (R)" : "Brasero éteint (familier requis)"),
       act: () => castFamiliarAtBrazier(i),
+    });
+  });
+
+  // --- Vergers : theiers (quete q5) ---
+  const teaRigs: TeaRig[] = [];
+  const teaMarkers: MarkerSprite[] = [];
+  W.TEA_SPOTS.forEach((pos, i) => {
+    const rig = buildTeaBush(pos.x, pos.z);
+    scene.add(rig.group);
+    teaRigs.push(rig);
+    const marker = createMarker();
+    marker.sprite.position.set(0, 1.25, 0);
+    rig.group.add(marker.sprite);
+    teaMarkers.push(marker);
+    registerInteractable({
+      id: `tea_${i}`,
+      x: pos.x,
+      z: pos.z,
+      range: 2.0,
+      root: rig.group,
+      active: () => state !== null && !state.flags[`the_${i}`],
+      label: () => "Cueillir une feuille de thé",
+      act: () => gatherTea(i),
+    });
+  });
+
+  // --- Sources : lanternes (quete q10) ---
+  const slanternRigs: LitRig[] = [];
+  const slanternMarkers: MarkerSprite[] = [];
+  const slanternTargets: SpellTarget[] = [];
+  W.SOURCE_LANTERNS.forEach((pos, i) => {
+    const rig = buildQuestLantern(pos.x, pos.z);
+    scene.add(rig.group);
+    slanternRigs.push(rig);
+    const marker = createMarker();
+    marker.sprite.position.set(0, 2.75, 0);
+    rig.group.add(marker.sprite);
+    slanternMarkers.push(marker);
+    const target: SpellTarget = {
+      id: `slantern_${i}`,
+      spell: "feu",
+      x: pos.x,
+      z: pos.z,
+      y: 1.4,
+      active: () => state !== null && !state.flags[`slantern_${i}`],
+      apply: () => lightSourceLanternNow(i),
+    };
+    slanternTargets.push(target);
+    spellTargets.push(target);
+    registerInteractable({
+      id: `slantern_${i}`,
+      x: pos.x,
+      z: pos.z,
+      range: 2.7,
+      root: rig.group,
+      active: () => state !== null && !state.flags[`slantern_${i}`],
+      label: () => "Allumer la lanterne des sources (Feu-follet)",
+      act: () => castSpellOnTarget(slanternTargets[i]),
+    });
+  });
+
+  // --- Colline : carillons (quete q6) ---
+  const chimeRigs: ChimeRig[] = [];
+  const chimeMarkers: MarkerSprite[] = [];
+  const chimeTargets: SpellTarget[] = [];
+  W.WIND_CHIMES.forEach((pos, i) => {
+    const rig = buildChime(pos.x, pos.z);
+    scene.add(rig.group);
+    chimeRigs.push(rig);
+    const marker = createMarker();
+    marker.sprite.position.set(0, 2.65, 0);
+    rig.group.add(marker.sprite);
+    chimeMarkers.push(marker);
+    const target: SpellTarget = {
+      id: `chime_${i}`,
+      spell: "souffle",
+      x: pos.x,
+      z: pos.z,
+      y: 1.4,
+      active: () => state !== null && !state.flags[`chime_${i}`],
+      apply: () => ringChimeNow(i),
+    };
+    chimeTargets.push(target);
+    spellTargets.push(target);
+    registerInteractable({
+      id: `chime_${i}`,
+      x: pos.x,
+      z: pos.z,
+      range: 2.7,
+      root: rig.group,
+      active: () => state !== null && !state.flags[`chime_${i}`],
+      label: () => "Faire chanter le carillon (Souffle)",
+      act: () => castSpellOnTarget(chimeTargets[i]),
+    });
+  });
+
+  // --- Sources : fleurs de lune (quete q7) ---
+  const flowerRigs: MoonFlowerRig[] = [];
+  const flowerMarkers: MarkerSprite[] = [];
+  const flowerTargets: SpellTarget[] = [];
+  W.MOON_FLOWERS.forEach((pos, i) => {
+    const rig = buildMoonFlower(pos.x, pos.z);
+    scene.add(rig.group);
+    flowerRigs.push(rig);
+    const marker = createMarker();
+    marker.sprite.position.set(0, 1.15, 0);
+    rig.group.add(marker.sprite);
+    flowerMarkers.push(marker);
+    const target: SpellTarget = {
+      id: `flower_${i}`,
+      spell: "lueur",
+      x: pos.x,
+      z: pos.z,
+      y: 0.7,
+      active: () => state !== null && !state.flags[`flower_${i}`],
+      apply: () => bloomFlowerNow(i),
+    };
+    flowerTargets.push(target);
+    spellTargets.push(target);
+    registerInteractable({
+      id: `flower_${i}`,
+      x: pos.x,
+      z: pos.z,
+      range: 2.2,
+      root: rig.group,
+      active: () => state !== null && !state.flags[`flower_${i}`],
+      label: () => "Faire éclore la fleur de lune (Lueur)",
+      act: () => castSpellOnTarget(flowerTargets[i]),
+    });
+  });
+
+  // --- Nappes de brume (quete q8) ---
+  const mistRigs: MistRig[] = [];
+  const mistMarkers: MarkerSprite[] = [];
+  const mistTargets: SpellTarget[] = [];
+  W.MISTS.forEach((pos, i) => {
+    const rig = buildMist(pos.x, pos.z);
+    scene.add(rig.group);
+    mistRigs.push(rig);
+    const marker = createMarker();
+    marker.sprite.position.set(0, 2.1, 0);
+    rig.group.add(marker.sprite);
+    mistMarkers.push(marker);
+    const target: SpellTarget = {
+      id: `mist_${i}`,
+      spell: "souffle",
+      x: pos.x,
+      z: pos.z,
+      y: 1.0,
+      active: () => state !== null && !state.flags[`mist_${i}`],
+      apply: () => clearMistNow(i),
+    };
+    mistTargets.push(target);
+    spellTargets.push(target);
+    registerInteractable({
+      id: `mist_${i}`,
+      x: pos.x,
+      z: pos.z,
+      range: 2.8,
+      root: rig.group,
+      active: () => state !== null && !state.flags[`mist_${i}`],
+      label: () => "Dissiper la nappe de brume (Souffle)",
+      act: () => castSpellOnTarget(mistTargets[i]),
     });
   });
 
@@ -454,6 +668,11 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     for (let i = 0; i < herbRigs.length; i += 1) herbRigs[i].setAvailable(!state.flags[`herb_${i}`]);
     for (let i = 0; i < bushRigs.length; i += 1) bushRigs[i].setBerries(state.flags[`bush_${i}`] ?? 0);
     for (let i = 0; i < brazierRigs.length; i += 1) brazierRigs[i].setLit(Boolean(state.flags[`brazier_${i}`]));
+    for (let i = 0; i < teaRigs.length; i += 1) teaRigs[i].setAvailable(!state.flags[`the_${i}`]);
+    for (let i = 0; i < slanternRigs.length; i += 1) slanternRigs[i].setLit(Boolean(state.flags[`slantern_${i}`]));
+    for (let i = 0; i < chimeRigs.length; i += 1) chimeRigs[i].setRung(Boolean(state.flags[`chime_${i}`]));
+    for (let i = 0; i < flowerRigs.length; i += 1) flowerRigs[i].setBloomed(Boolean(state.flags[`flower_${i}`]));
+    for (let i = 0; i < mistRigs.length; i += 1) mistRigs[i].setCleared(Boolean(state.flags[`mist_${i}`]));
     renardeauRig.group.visible = !state.flags.renardeau_tamed;
     hibouRig.group.visible = !state.flags.hibou_tamed;
   };
@@ -478,12 +697,32 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       const show = q4Active && !state.flags[`brazier_${i}`];
       brazierMarkers[i].set(show ? "target" : null);
     }
+    const q5Active = state.quests.q5 === "active";
+    for (let i = 0; i < teaMarkers.length; i += 1) {
+      teaMarkers[i].set(q5Active && !state.flags[`the_${i}`] ? "target" : null);
+    }
+    const q6Active = state.quests.q6 === "active";
+    for (let i = 0; i < chimeMarkers.length; i += 1) {
+      chimeMarkers[i].set(q6Active && !state.flags[`chime_${i}`] ? "target" : null);
+    }
+    const q7Active = state.quests.q7 === "active";
+    for (let i = 0; i < flowerMarkers.length; i += 1) {
+      flowerMarkers[i].set(q7Active && !state.flags[`flower_${i}`] ? "target" : null);
+    }
+    const q8Active = state.quests.q8 === "active";
+    for (let i = 0; i < mistMarkers.length; i += 1) {
+      mistMarkers[i].set(q8Active && !state.flags[`mist_${i}`] ? "target" : null);
+    }
+    const q10Active = state.quests.q10 === "active";
+    for (let i = 0; i < slanternMarkers.length; i += 1) {
+      slanternMarkers[i].set(q10Active && !state.flags[`slantern_${i}`] ? "target" : null);
+    }
     if (!state.flags.renardeau_tamed) {
       renardeauMarker.set(state.quests.q3 === "active" ? "target" : "familiar");
     } else {
       renardeauMarker.set(null);
     }
-    hibouMarker.set(state.flags.hibou_tamed ? null : "familiar");
+    hibouMarker.set(state.flags.hibou_tamed ? null : state.quests.q9 === "active" ? "target" : "familiar");
   };
 
   const familiarPelageColor = (f: Familiar): string => {
@@ -716,65 +955,167 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     save();
   };
 
-  // --- Orbes de feu-follet ---
-  const orbs: Orb[] = [];
-  const orbGeo = new THREE.SphereGeometry(0.13, 10, 8);
-  const orbMat = new THREE.MeshBasicMaterial({ color: "#ffe9a8" });
-  const spawnOrb = (from: THREE.Vector3, to: THREE.Vector3, dur: number, onArrive: () => void) => {
-    const mesh = new THREE.Mesh(orbGeo, orbMat);
-    mesh.position.copy(from);
-    const glow = createGlowSprite(1.35);
-    mesh.add(glow);
-    scene.add(mesh);
-    orbs.push({ mesh, glow, from: from.clone(), to: to.clone(), t: 0, dur, onArrive });
+  const gatherTea = (i: number) => {
+    if (!state || state.flags[`the_${i}`]) return;
+    state.flags[`the_${i}`] = 1;
+    addItem(state, "the", 1);
+    teaRigs[i].setAvailable(false);
+    ui.toast(`+1 Feuille de thé (${Math.min(TEA_TOTAL, countFlagLocal("the", TEA_TOTAL))}/${TEA_TOTAL})`);
+    notifyReadyQuests(refreshQuests(state));
+    refreshAll();
+    save();
   };
 
-  const nearestUnlitLantern = (exclude: number, range: number): number => {
-    if (!state || !playerRig) return -1;
+  const lightSourceLanternNow = (i: number) => {
+    if (!state || state.flags[`slantern_${i}`]) return;
+    state.flags[`slantern_${i}`] = 1;
+    slanternRigs[i].setLit(true);
+    ui.toast(
+      `Lanternes des sources rallumées : ${Math.min(SOURCE_LANTERNS_TOTAL, countFlagLocal("slantern", SOURCE_LANTERNS_TOTAL))}/${SOURCE_LANTERNS_TOTAL}`,
+    );
+    notifyReadyQuests(refreshQuests(state));
+    refreshAll();
+    save();
+  };
+
+  const ringChimeNow = (i: number) => {
+    if (!state || state.flags[`chime_${i}`]) return;
+    state.flags[`chime_${i}`] = 1;
+    chimeRigs[i].setRung(true);
+    ui.toast(`Carillons chantants : ${Math.min(CHIMES_TOTAL, countFlagLocal("chime", CHIMES_TOTAL))}/${CHIMES_TOTAL}`);
+    notifyReadyQuests(refreshQuests(state));
+    refreshAll();
+    save();
+  };
+
+  const bloomFlowerNow = (i: number) => {
+    if (!state || state.flags[`flower_${i}`]) return;
+    state.flags[`flower_${i}`] = 1;
+    flowerRigs[i].setBloomed(true);
+    ui.toast(`Fleurs de lune écloses : ${Math.min(FLOWERS_TOTAL, countFlagLocal("flower", FLOWERS_TOTAL))}/${FLOWERS_TOTAL}`);
+    notifyReadyQuests(refreshQuests(state));
+    refreshAll();
+    save();
+  };
+
+  const clearMistNow = (i: number) => {
+    if (!state || state.flags[`mist_${i}`]) return;
+    state.flags[`mist_${i}`] = 1;
+    mistRigs[i].setCleared(true);
+    ui.toast(`Nappes de brume dissipées : ${Math.min(MISTS_TOTAL, countFlagLocal("mist", MISTS_TOTAL))}/${MISTS_TOTAL}`);
+    notifyReadyQuests(refreshQuests(state));
+    refreshAll();
+    save();
+  };
+
+  // --- Orbes des sorts (Feu-follet, Souffle, Lueur) ---
+  const orbs: Orb[] = [];
+  const orbGeo = new THREE.SphereGeometry(0.13, 10, 8);
+  const orbMats = new Map<string, THREE.MeshBasicMaterial>();
+  const orbMatFor = (color: string): THREE.MeshBasicMaterial => {
+    let mat = orbMats.get(color);
+    if (!mat) {
+      mat = new THREE.MeshBasicMaterial({ color });
+      orbMats.set(color, mat);
+    }
+    return mat;
+  };
+  const spawnOrb = (
+    from: THREE.Vector3,
+    to: THREE.Vector3,
+    dur: number,
+    color: string,
+    glowScale: number,
+    delay: number,
+    onArrive: () => void,
+  ) => {
+    const mesh = new THREE.Mesh(orbGeo, orbMatFor(color));
+    mesh.position.copy(from);
+    mesh.visible = delay <= 0;
+    const glow = createGlowSprite(glowScale);
+    glow.material.color.set(color);
+    mesh.add(glow);
+    scene.add(mesh);
+    orbs.push({ mesh, glow, from: from.clone(), to: to.clone(), t: 0, dur, delay, glowBase: glowScale, onArrive });
+  };
+
+  const spellTargetFor = (spell: SpellId, range: number): SpellTarget | null => {
+    if (!state) return null;
     const px = state.player.x;
     const pz = state.player.z;
-    let best = -1;
+    let best: SpellTarget | null = null;
     let bestDist = range;
-    W.QUEST_LANTERNS.forEach((pos, i) => {
-      if (i === exclude) return;
-      if (state!.flags[`lantern_${i}`]) return;
-      const d = Math.hypot(pos.x - px, pos.z - pz);
+    for (const t of spellTargets) {
+      if (t.spell !== spell || !t.active()) continue;
+      const d = Math.hypot(t.x - px, t.z - pz);
       if (d < bestDist) {
         bestDist = d;
-        best = i;
+        best = t;
       }
-    });
+    }
     return best;
   };
 
-  const castSpellAtLantern = (i: number) => {
-    if (!state || !playerRig || spellCooldown > 0) return;
-    if (state.flags[`lantern_${i}`]) return;
-    const pos = W.QUEST_LANTERNS[i];
-    spellCooldown = SPELL_COOLDOWN;
+  const spellQuestActive = (spell: SpellId): boolean => {
+    if (!state) return false;
+    if (spell === "feu") return state.quests.q1 === "active" || state.quests.q10 === "active";
+    if (spell === "souffle") return state.quests.q6 === "active" || state.quests.q8 === "active";
+    return state.quests.q7 === "active";
+  };
+
+  const castSpellOnTarget = (target: SpellTarget | undefined) => {
+    if (!state || !playerRig || !target) return;
+    if (mode !== "playing" || ui.anyOverlayOpen()) return;
+    if (spellCooldowns[target.spell] > 0 || !target.active()) return;
+    spellCooldowns[target.spell] = SPELL_COOLDOWN;
     const from = new THREE.Vector3(state.player.x, W.groundHeight(state.player.x, state.player.z) + 1.3, state.player.z);
-    const to = new THREE.Vector3(pos.x, 1.4, pos.z);
+    const to = new THREE.Vector3(target.x, target.y, target.z);
     const dur = Math.max(0.18, Math.hypot(to.x - from.x, to.z - from.z) / 13);
-    spawnOrb(from, to, dur, () => lightLanternNow(i));
+    const color = SPELL_ORB_COLOR[target.spell];
+    if (target.spell === "souffle") {
+      // Trois orbes rapprochees : le souffle arrive par vagues.
+      spawnOrb(from, to, dur, color, 1.55, 0, () => undefined);
+      spawnOrb(from, to, dur, color, 1.55, 0.08, () => undefined);
+      spawnOrb(from, to, dur, color, 1.55, 0.16, () => target.apply());
+    } else {
+      spawnOrb(from, to, dur, color, 1.35, 0, () => target.apply());
+    }
     refreshAll();
   };
 
-  const castSpell = () => {
+  const castSpell = (spell: SpellId = "feu") => {
     if (!state || mode !== "playing" || ui.anyOverlayOpen()) return;
-    if (spellCooldown > 0) return;
-    const target = nearestUnlitLantern(-1, SPELL_RANGE);
-    if (target >= 0) {
-      castSpellAtLantern(target);
+    if (spellCooldowns[spell] > 0) return;
+    const target = spellTargetFor(spell, SPELL_RANGE);
+    if (target) {
+      castSpellOnTarget(target);
       return;
     }
-    // Petit feu-follet gratuit pour le plaisir (aucune cible a portee).
-    spellCooldown = SPELL_COOLDOWN;
+    // Effet libre pour le plaisir (aucune cible a portee) : pas de message sauf quete en cours.
+    spellCooldowns[spell] = SPELL_COOLDOWN;
     const from = new THREE.Vector3(state.player.x, W.groundHeight(state.player.x, state.player.z) + 1.2, state.player.z);
     const dirX = Math.sin(playerFacing);
     const dirZ = Math.cos(playerFacing);
     const to = new THREE.Vector3(from.x + dirX * 3.2, 1.1, from.z + dirZ * 3.2);
-    spawnOrb(from, to, 0.42, () => undefined);
-    ui.toast("Aucune lanterne éteinte à portée.");
+    const color = SPELL_ORB_COLOR[spell];
+    if (spell === "souffle") {
+      spawnOrb(from, to, 0.42, color, 1.45, 0, () => undefined);
+      spawnOrb(from, to, 0.42, color, 1.45, 0.08, () => undefined);
+      spawnOrb(from, to, 0.42, color, 1.45, 0.16, () => undefined);
+    } else {
+      spawnOrb(from, to, 0.42, color, 1.35, 0, () => undefined);
+    }
+    if (spellQuestActive(spell)) ui.toast(SPELL_HINT[spell]);
+    refreshAll();
+  };
+
+  /** Etat des trois boutons de sorts : disponible et cible a portee. */
+  const spellStates = (): Record<SpellId, { ready: boolean; target: boolean }> => {
+    const out = {} as Record<SpellId, { ready: boolean; target: boolean }>;
+    for (const id of SPELL_IDS) {
+      out[id] = { ready: spellCooldowns[id] <= 0, target: spellTargetFor(id, SPELL_RANGE) !== null };
+    }
+    return out;
   };
 
   const nearestUnlitBrazier = (range: number): number => {
@@ -813,7 +1154,7 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     const to = new THREE.Vector3(pos.x, W.SANCTUARY_PLATFORM.height + 1.4, pos.z);
     const dur = Math.max(0.22, Math.hypot(to.x - from.x, to.z - from.z) / 12);
     rt.hop = 0.5;
-    spawnOrb(from, to, dur, () => lightBrazierNow(i));
+    spawnOrb(from, to, dur, SPELL_ORB_COLOR.feu, 1.35, 0, () => lightBrazierNow(i));
     refreshAll();
   };
 
@@ -989,8 +1330,24 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
             }
             if (action.quest === "q4") {
               window.setTimeout(
-                () => ui.banner("Aventure terminée !", "Le sanctuaire est éveillé et Vicus Kitsune est en paix. Vous pouvez continuer à explorer librement.", 5600),
-                4400,
+                () =>
+                  ui.banner(
+                    "Le sanctuaire est éveillé !",
+                    "De nouvelles routes s'ouvrent : le verger à l'ouest, le bocage à l'est, la colline aux carillons et les sources du Grand Renard.",
+                    5600,
+                  ),
+                4700,
+              );
+            }
+            if (QUEST_ORDER.every((id) => state!.quests[id] === "done")) {
+              window.setTimeout(
+                () =>
+                  ui.banner(
+                    "Aventure terminée !",
+                    "Toutes les quêtes de Vicus Kitsune sont accomplies. Vous pouvez continuer à explorer librement.",
+                    5600,
+                  ),
+                4700,
               );
             }
             refreshAll();
@@ -1003,6 +1360,21 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
             const zone = REVEAL_ZONES[action.zone];
             const name = zone.name.charAt(0).toUpperCase() + zone.name.slice(1);
             ui.banner("Zone révélée", `${name} sort de la brume.`, 4200);
+            refreshAll();
+            save();
+          }
+          break;
+        }
+        case "forge_bell": {
+          if (state.bellOwned) {
+            ui.toast("Vous avez déjà un collier à grelot.");
+          } else if (itemCount(state, "baie") < 2) {
+            ui.toast("Il vous faut 2 baies de renard pour forger un collier à grelot.");
+          } else {
+            removeItem(state, "baie", 2);
+            state.bellOwned = true;
+            state.bellEquipped = true;
+            ui.banner("Collier à grelot forgé !", "Tetsu l'a fixé sur votre familier : son pouvoir se recharge plus vite.", 4200);
             refreshAll();
             save();
           }
@@ -1130,7 +1502,9 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       return;
     }
     if (controls.consumePress("Space") || controls.consumePress("Enter")) doInteract();
-    if (controls.consumePress("KeyF")) castSpell();
+    if (controls.consumePress("KeyF")) castSpell("feu");
+    if (controls.consumePress("KeyG")) castSpell("souffle");
+    if (controls.consumePress("KeyH")) castSpell("lueur");
     if (controls.consumePress("KeyR")) familiarAbility();
     if (controls.consumePress("KeyJ")) ui.openPanel("journal");
     if (controls.consumePress("KeyI")) ui.openPanel("bag");
@@ -1399,11 +1773,16 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
   const stepOrbs = (dt: number) => {
     for (let i = orbs.length - 1; i >= 0; i -= 1) {
       const orb = orbs[i];
+      if (orb.delay > 0) {
+        orb.delay -= dt;
+        if (orb.delay > 0) continue;
+        orb.mesh.visible = true;
+      }
       orb.t += dt / orb.dur;
       const t = Math.min(1, orb.t);
       orb.mesh.position.lerpVectors(orb.from, orb.to, t);
       orb.mesh.position.y += Math.sin(Math.PI * t) * 0.5;
-      orb.glow.scale.setScalar(1.35 + Math.sin(t * Math.PI * 4) * 0.25);
+      orb.glow.scale.setScalar(orb.glowBase + Math.sin(t * Math.PI * 4) * 0.25);
       if (orb.t >= 1) {
         scene.remove(orb.mesh);
         orbs.splice(i, 1);
@@ -1418,6 +1797,11 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     for (const m of lanternMarkers) m.sprite.position.y = 2.75 + bob;
     for (const m of herbMarkers) m.sprite.position.y = 1.15 + bob * 0.6;
     for (const m of brazierMarkers) m.sprite.position.y = 2.35 + bob;
+    for (const m of teaMarkers) m.sprite.position.y = 1.25 + bob * 0.6;
+    for (const m of slanternMarkers) m.sprite.position.y = 2.75 + bob;
+    for (const m of chimeMarkers) m.sprite.position.y = 2.65 + bob;
+    for (const m of flowerMarkers) m.sprite.position.y = 1.15 + bob * 0.6;
+    for (const m of mistMarkers) m.sprite.position.y = 2.1 + bob;
     renardeauMarker.sprite.position.y = 1.75 + bob * 0.6;
     hibouMarker.sprite.position.y = 1.2 + bob * 0.6;
     if (destMarker.sprite.visible) {
@@ -1431,6 +1815,15 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     }
     for (let i = 0; i < brazierRigs.length; i += 1) {
       if (brazierRigs[i].glow.visible) brazierRigs[i].glow.scale.setScalar(2.8 * glowPulse);
+    }
+    for (let i = 0; i < slanternRigs.length; i += 1) {
+      if (slanternRigs[i].glow.visible) slanternRigs[i].glow.scale.setScalar(2.2 * glowPulse);
+    }
+    for (let i = 0; i < chimeRigs.length; i += 1) {
+      if (chimeRigs[i].glow.visible) chimeRigs[i].glow.scale.setScalar(1.9 * glowPulse);
+    }
+    for (let i = 0; i < flowerRigs.length; i += 1) {
+      if (flowerRigs[i].glow.visible) flowerRigs[i].glow.scale.setScalar(1.8 * glowPulse);
     }
     void dt;
   };
@@ -1455,6 +1848,21 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     for (let i = 0; i < brazierRigs.length; i += 1) {
       brazierRigs[i].group.visible = isInView(W.BRAZIERS[i].x, W.BRAZIERS[i].z);
     }
+    for (let i = 0; i < teaRigs.length; i += 1) {
+      teaRigs[i].group.visible = isInView(W.TEA_SPOTS[i].x, W.TEA_SPOTS[i].z) && !state.flags[`the_${i}`];
+    }
+    for (let i = 0; i < slanternRigs.length; i += 1) {
+      slanternRigs[i].group.visible = isInView(W.SOURCE_LANTERNS[i].x, W.SOURCE_LANTERNS[i].z);
+    }
+    for (let i = 0; i < chimeRigs.length; i += 1) {
+      chimeRigs[i].group.visible = isInView(W.WIND_CHIMES[i].x, W.WIND_CHIMES[i].z);
+    }
+    for (let i = 0; i < flowerRigs.length; i += 1) {
+      flowerRigs[i].group.visible = isInView(W.MOON_FLOWERS[i].x, W.MOON_FLOWERS[i].z);
+    }
+    for (let i = 0; i < mistRigs.length; i += 1) {
+      mistRigs[i].group.visible = isInView(W.MISTS[i].x, W.MISTS[i].z) && !state.flags[`mist_${i}`];
+    }
     renardeauRig.group.visible = isInView(W.RENARDEAU_SPOT.x, W.RENARDEAU_SPOT.z) && !state.flags.renardeau_tamed;
     hibouRig.group.visible = isInView(W.HIBOU_SPOT.x, W.HIBOU_SPOT.z) && !state.flags.hibou_tamed;
     parchmentRig.group.visible = isInView(PARCHMENT.x, PARCHMENT.z);
@@ -1473,7 +1881,7 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
 
     handleHotkeys();
 
-    spellCooldown = Math.max(0, spellCooldown - dt);
+    for (const id of SPELL_IDS) spellCooldowns[id] = Math.max(0, spellCooldowns[id] - dt);
     familiarCooldown = Math.max(0, familiarCooldown - dt);
 
     let stepResult = { moving: false, speed: 0 };
@@ -1665,7 +2073,7 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     startGame: (char) => startNewGame(char),
     continueGame: () => continueSavedGame(),
     interact: () => doInteract(),
-    castSpell: () => castSpell(),
+    castSpell: (spell) => castSpell(spell),
     familiarAbility: () => familiarAbility(),
     rotateCamera: (dir) => cameraRig.rotate(dir),
     zoomCamera: (factor) => cameraRig.zoomBy(factor),
@@ -1741,7 +2149,7 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     },
     getSaveInfo: () => ({ savedAt: lastSavedAt, kind: lastSaveKind }),
     getPrompt: () => currentPrompt,
-    getSpellReady: () => spellCooldown <= 0,
+    getSpellStates: () => spellStates(),
     getFamiliarAbility: () => ({
       has: state !== null && activeFamiliars(state).length > 0,
       cooldownRatio: familiarCooldown > 0 ? familiarCooldown / Math.max(0.01, famCooldownMax) : 0,
@@ -1798,7 +2206,8 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       const rect = renderer.domElement.getBoundingClientRect();
       return { x: rect.left + (v.x * 0.5 + 0.5) * rect.width, y: rect.top + (-v.y * 0.5 + 0.5) * rect.height };
     },
-    castSpell,
+    castSpell: (spell: SpellId = "feu") => castSpell(spell),
+    spellStates: () => spellStates(),
     familiarAbility,
     cameraRig,
     ui,
@@ -1847,6 +2256,11 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
         herbs: herbRigs.map((r) => r.group.visible),
         bushes: bushRigs.map((r) => r.group.visible),
         braziers: brazierRigs.map((r) => r.group.visible),
+        tea: teaRigs.map((r) => r.group.visible),
+        slanterns: slanternRigs.map((r) => r.group.visible),
+        chimes: chimeRigs.map((r) => r.group.visible),
+        flowers: flowerRigs.map((r) => r.group.visible),
+        mists: mistRigs.map((r) => r.group.visible),
       }),
       revealZone: (id: RevealZoneId) => revealZone(id),
       readParchment: () => readParchment(),

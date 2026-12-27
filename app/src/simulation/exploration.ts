@@ -12,12 +12,23 @@ export const VIEW_RADIUS = 24;
 
 /** Demi-diagonale du cadre visible au zoom par defaut (bureau et tablette), marge comprise. */
 export const MASK_CELL = 1.5;
-export const MASK_X0 = -54;
-export const MASK_Z0 = -66;
-export const MASK_W = 72;
-export const MASK_H = 74;
+export const MASK_X0 = -72;
+export const MASK_Z0 = -87;
+export const MASK_W = 100;
+export const MASK_H = 90;
 export const MASK_SIZE_X = MASK_W * MASK_CELL;
 export const MASK_SIZE_Z = MASK_H * MASK_CELL;
+
+/**
+ * Grille de l'ancien monde (72 x 74, origine -54 / -66). Une sauvegarde
+ * anterieure est remappee par decalage exact de cellules (12 en x, 14 en z),
+ * sans perte : chaque case exploree reste a la meme position monde.
+ */
+const LEGACY_MASK_W = 72;
+const LEGACY_MASK_H = 74;
+const LEGACY_MASK_CELLS = LEGACY_MASK_W * LEGACY_MASK_H;
+const LEGACY_OFFSET_X = 12;
+const LEGACY_OFFSET_Z = 14;
 
 /**
  * Rayon marque comme explore a chaque deplacement : le rayon de portee plus
@@ -29,7 +40,7 @@ export const EXPLORE_RADIUS = VIEW_RADIUS + MASK_CELL * 0.5;
 export const EXPLORE_STEP = 0.7;
 export const MASK_CELLS = MASK_W * MASK_H;
 
-export type RevealZoneId = "sanctuaire" | "bosquet" | "clairiere";
+export type RevealZoneId = "sanctuaire" | "bosquet" | "clairiere" | "sources" | "colline";
 
 export interface RevealZoneDef {
   id: RevealZoneId;
@@ -47,9 +58,11 @@ export const REVEAL_ZONES: Record<RevealZoneId, RevealZoneDef> = {
   sanctuaire: { id: "sanctuaire", flag: "reveal_sanctuaire", x: 6, z: -30.5, r: 13, name: "le sanctuaire du Grand Renard" },
   bosquet: { id: "bosquet", flag: "reveal_bosquet", x: 15.2, z: -22.8, r: 9.5, name: "le bosquet de bambous" },
   clairiere: { id: "clairiere", flag: "reveal_clairiere", x: -12.4, z: -26.6, r: 9.5, name: "la clairiere du renardeau" },
+  sources: { id: "sources", flag: "reveal_sources", x: 1, z: -51.5, r: 12, name: "les sources du Grand Renard" },
+  colline: { id: "colline", flag: "reveal_colline", x: 36.5, z: -29, r: 11, name: "la colline aux carillons" },
 };
 
-export const REVEAL_ZONE_ORDER: RevealZoneId[] = ["sanctuaire", "bosquet", "clairiere"];
+export const REVEAL_ZONE_ORDER: RevealZoneId[] = ["sanctuaire", "bosquet", "clairiere", "sources", "colline"];
 
 export function createEmptyMaskGrid(): Uint8Array {
   return new Uint8Array(MASK_CELLS);
@@ -111,14 +124,34 @@ export function encodeExplored(grid: Uint8Array): string {
 
 /** Decode une grille exploree ; null si la valeur est absente, corrompue ou d'une autre taille. */
 export function decodeExplored(raw: unknown): Uint8Array | null {
-  if (typeof raw !== "string" || raw.length !== MASK_CELLS) return null;
-  const grid = new Uint8Array(MASK_CELLS);
-  for (let i = 0; i < MASK_CELLS; i += 1) {
-    const c = raw.charCodeAt(i);
-    if (c === 49) grid[i] = 255;
-    else if (c !== 48) return null;
+  if (typeof raw !== "string") return null;
+  if (raw.length === MASK_CELLS) {
+    const grid = new Uint8Array(MASK_CELLS);
+    for (let i = 0; i < MASK_CELLS; i += 1) {
+      const c = raw.charCodeAt(i);
+      if (c === 49) grid[i] = 255;
+      else if (c !== 48) return null;
+    }
+    return grid;
   }
-  return grid;
+  if (raw.length === LEGACY_MASK_CELLS) {
+    // Ancienne grille (monde d'origine) : remappee par decalage exact vers la nouvelle grille.
+    for (let i = 0; i < LEGACY_MASK_CELLS; i += 1) {
+      const c = raw.charCodeAt(i);
+      if (c !== 48 && c !== 49) return null;
+    }
+    const grid = createEmptyMaskGrid();
+    for (let j = 0; j < LEGACY_MASK_H; j += 1) {
+      const nj = j + LEGACY_OFFSET_Z;
+      for (let i = 0; i < LEGACY_MASK_W; i += 1) {
+        if (raw.charCodeAt(j * LEGACY_MASK_W + i) === 49) {
+          grid[nj * MASK_W + i + LEGACY_OFFSET_X] = 255;
+        }
+      }
+    }
+    return grid;
+  }
+  return null;
 }
 
 /** Grille exploree d'une sauvegarde, ou disque autour de (x, z) si absente/invalide (ancienne sauvegarde). */

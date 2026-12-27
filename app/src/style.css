@@ -439,6 +439,22 @@ input:focus-visible {
   color: #fff7e8;
 }
 
+.hud-spells {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.btn-spell-souffle {
+  background: linear-gradient(180deg, #3f8f84, #2f736a);
+  color: #f0fbf6;
+}
+
+.btn-spell-lueur {
+  background: linear-gradient(180deg, #5c68b8, #47529c);
+  color: #f2f4ff;
+}
+
 .btn-familiar {
   background: linear-gradient(180deg, #557594, #3f5d7a);
   color: #f4f1e6;
@@ -1711,6 +1727,16 @@ body.creation-mode #viewport canvas:active {
   .bag-portrait {
     width: 100%;
     height: 150px;
+  }
+
+  /* Les trois sorts passent en colonne pour laisser la place aux controles camera */
+  .hud-spells {
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .hud-spells .btn-action {
+    min-height: 58px;
   }
 }
 

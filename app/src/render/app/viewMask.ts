@@ -20,7 +20,7 @@ import {
  *  - canal R : terrain deja explore (vu de pres autour du personnage) ;
  *  - canal G : terrain connu sans y etre alle (parchemin, repliques de PNJ).
  *
- * Une seule petite texture RG8 (72x74, ~10 Ko) partagee par tous les materiaux
+ * Une seule petite texture RG8 (100x90, ~18 Ko) partagee par tous les materiaux
  * graves ; elle n'est re-encodee et renvoyee au GPU que lorsqu'une case change.
  * Aucun calcul par image en dehors d'un test de distance quand le personnage marche.
  */

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { CAMERA_BOUNDS } from "../simulation/worldData";
 
 /**
  * Camera orthographique isometrique avec rotation par paliers de 90 deg et zoom.
@@ -130,8 +131,8 @@ export function createCameraRig(initialTarget = new THREE.Vector3(0, 0.8, 2)): C
       updateFrustum();
     },
     follow(x: number, y: number, z: number, immediate = false) {
-      followX = Math.max(-24, Math.min(24, x));
-      followZ = Math.max(-35.5, Math.min(16, z));
+      followX = Math.max(CAMERA_BOUNDS.minX, Math.min(CAMERA_BOUNDS.maxX, x));
+      followZ = Math.max(CAMERA_BOUNDS.minZ, Math.min(CAMERA_BOUNDS.maxZ, z));
       yOffset = y + 0.85;
       if (immediate) {
         panX = 0;

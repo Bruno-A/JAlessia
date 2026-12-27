@@ -1039,6 +1039,47 @@ cette passe ; au profil latéral exact (90°), le bâton passe derrière le corp
 seule la pointe de la flamme dépasse à côté du museau, tandis qu'au profil opposé il est
 devant le corps, détaché du kasa ; les captures livrées utilisent 0°, ±30° et ±60°.
 
+### Extension du monde : vergers, bocage, sources, colline, six quêtes et deux sorts (2026-12-27, demande de Bruno)
+
+Demande de Bruno : le jeu plaît au public 10-12 ans ; il veut plus de quêtes, un village agrandi, plus de PNJ, une carte plus vaste et, si possible, plus de sorts que le Feu-follet. Tout ce qui était validé (style pastel à contours et hachures, écran Sac, vue de jeu avec portée et brouillard à mémoire, zones connues, hibou volant, arrivée stabilisée, visage `hero`, menu Paramètres, absence de son, apparence et comportement des PNJ et familiers existants) reste inchangé.
+
+**Ce qui est ajouté**
+
+- **Monde** (`app/src/simulation/worldData.ts`) : quatre nouveaux quartiers praticables (ellipses), reliés par des sentiers :
+  - *Bocage de l'est* (x 31,5 ; z 2,5 ; 15 × 12) : auberge (toit corail), forge (toit pêche clair, cheminée), trois maisons, Nao et Tetsu ; sentier depuis la place avec une branche vers la forge ;
+  - *Vergers de l'ouest* (x −31,5 ; z 4 ; 14 × 12) : salon de thé (kiosque, toit menthe), serre, deux maisons, Yuzu et Kenji, quatre théiers ; sentier depuis la place ;
+  - *Sources du Grand Renard* (x 1 ; z −51,5 ; 25 × 9,5) : clairière en terre sûre, étang (eau et bergeloue) au centre (8 ; −52), Aki, trois fleurs de lune, trois lanternes des sources, trois nappes de brume ; sentier depuis le carrefour du bois en contournant le sanctuaire par l'ouest ;
+  - *Colline aux carillons* (x 36,5 ; z −29 ; 13,5 × 12) : Haru, trois carillons à vent, arbres et rochers de bord ; sentier depuis le bosquet de bambous.
+  - Deux couloirs praticables (passage ouest du sanctuaire, passage vers la colline), 7 lanternes décoratives, ~30 rochers, 2 bambous, 8 arbres, herbes (430) et fleurs (160) réparties sur x −46..52 et z −63..17 ; montagnes repoussées hors des zones jouables ; caméra bornée par `CAMERA_BOUNDS` (x −46..51,5 ; z −62..17,5) dans `cameraRig.ts` ; sol, rivière et berges élargis (180 × 180, rivière −90..90) dans `buildWorld.ts`.
+- **PNJ** (six, même modèle et mêmes règles que les neuf existants, aucun `hero`) : Yuzu (maîtresse de thé, quête q5), Kenji (jardinier, révèle les sources), Nao l'éclaireuse (bocage, q8, révèle sources et colline), Tetsu le forgeron (forge, révèle la colline et forge un collier à grelot contre 2 baies), Aki (gardienne des sources, q7 puis q10), Haru (facteur de carillons, q6).
+- **Sorts** : trois sorts disponibles dès le début, chacun avec son bouton dans le HUD (souris et tactile) et sa touche clavier :
+  - Feu-follet (F, bouton rouge, existant) : lanternes du village (q1) et lanternes des sources (q10, 3 cibles) ;
+  - Souffle (G, bouton sarcelle) : carillons à vent de la colline (q6, 3) et nappes de brume (q8, 3), trois orbes en éventail ;
+  - Lueur (H, bouton indigo) : fleurs de lune des sources (q7, 3), éclosion et lueur.
+  - Cible automatique : la plus proche cible active du sort à portée (5,6 u) ; sinon orbe libre, sans message sauf si la quête du sort est en cours (indice dans le toast). Recharge 0,8 s par sort. Les cibles portent un libellé d'action (« Faire éclore la fleur de lune (Lueur) », « Dissiper la nappe de brume (Souffle) »…), lisible au clic ou au tap.
+- **Six quêtes** (total 10), débloquées par chaîne, sans impasse :
+  - q5 « Le thé des vergers » (Yuzu, disponible au départ, 3e piste du HUD) : 4 feuilles de thé aux théiers du verger → 25 kobans, 35 XP, 1 baie ;
+  - q3 faite → q4 et q9 « Le hibou-lanterne » (Tamako) : apprivoiser le hibou-lanterne avec 2 baies → 35 kobans, 60 XP, 2 baies ;
+  - q4 faite → q6 « Le chant des carillons » (Haru) : 3 carillons au Souffle → 40 kobans, 70 XP ; et q7 « Les fleurs de lune » (Aki) : 3 fleurs à la Lueur → 45 kobans, 80 XP, 2 herbes ;
+  - q6 faite → q8 « Le grand brouillard » (Nao) : 3 nappes de brume au Souffle → 40 kobans, 65 XP ;
+  - q7 faite → q10 « Les lanternes des sources » (Aki) : 3 lanternes au Feu-follet → 50 kobans, 90 XP.
+  - `reconcileUnlocks(state)` (`state.ts`) ouvre au chargement les quêtes dont le préalable est déjà rempli ; `QUEST_ORDER = q1, q2, q5, q3, q4, q9, q6, q7, q8, q10` ; après q4, bannière « Le sanctuaire est éveillé ! » ; à la dixième quête terminée, bannière « Aventure terminée ! » puis exploration libre. Nouvel objet : feuille de thé (`the`, glyphe ❧).
+- **Exploration** (`exploration.ts`) : grille 100 × 90 (9 000 cases ; `MASK_CELL` 1,5 ; x −72..78 ; z −87..48). Une sauvegarde de l'ancien monde (72 × 74, origine −54 / −66) est remappée case par case par décalage exact (+12 en x, +14 en z) : l'ancienne case (30,40), soit (−8,25 ; −5,25), reste explorée à la même position monde. Deux zones révélables de plus : `sources` (drapeau `reveal_sources`, x 1, z −51,5, r 12) et `colline` (`reveal_colline`, 36,5 ; −29 ; r 11) ; grille connue 100 × 90 (~18 Ko).
+- **Correction trouvée par le harnais** (`ui.ts`, `game.ts`) : le masquage différé de 350 ms d'une bannière n'était pas annulé quand une nouvelle bannière s'affichait ; « Le sanctuaire est éveillé ! » et « Aventure terminée ! », programmées 4,4 s après « Quête terminée ! » (4,2 s), disparaissaient 150 ms après leur apparition. Les deux minuteurs (affichage et masquage différé) sont annulés à chaque nouvelle bannière et les bannières spéciales sont espacées de 4,7 s.
+- **Sauvegarde** : format `version: 1` inchangé ; `normalizeState` complète les nouveaux drapeaux et compteurs, reconstruit la grille (`exploredGridFrom`) puis appelle `reconcileUnlocks`. Une ancienne sauvegarde sans les nouveaux champs garde ses quêtes et drapeaux, voit q6, q7 et q9 s'ouvrir si q3 et q4 sont faites.
+- **Interface** : `#hud-spells` regroupe les trois boutons (`#btn-spell-feu`, `#btn-spell-souffle`, `#btn-spell-lueur`) avec badge de recharge et mise en évidence de la cible à portée ; Paramètres : trois lignes d'aide (F / G / H) ; HUD : jusqu'à trois « Autre piste ». Aucun chevauchement mesuré, même avec un prompt long (« Parler à Tetsu le forgeron ») : en 1280×720, actions 746..1268 px pour une caméra à 12..228 ; en 820×1180, actions 323..812 pour une caméra à 8..210.
+
+**Vérifications réelles** (Chrome headless, build de production `vite preview` port 5186, profils neufs ; harnais CDP `ext-play.mjs`, `old-save.mjs`, `fog-ext.mjs`, `capture-sources.mjs`, `idle-cpu.mjs` ; souris réelle en 1280×720, tactile CDP en 820×1180) :
+
+- `tsc --noEmit` : 0 erreur ; `npm run build` : OK (`dist/index.html` 14,87 kB, `assets/index-3BhzE--e.css` 22,59 kB, `assets/index-9ftvZRjW.js` 725,16 kB, gzip 194,09 kB). Avant l'extension (commit `3ee3fea`) : JS 695,25 kB, gzip 186,59 kB (+29,9 kB, soit +4,0 % en gzip).
+- Parcours complet des 10 quêtes, 163 contrôles par format, 0 échec en 1280×720 (souris) comme en 820×1180 (tactile) : trois sorts et trois pistes au HUD ; quêtes initiales (q1, q2, q5 ouvertes) ; grille de 9 000 cases ; q5 (4 théiers, +25 kobans, +35 XP, +1 baie) ; buisson (+2 baies) ; Tetsu révèle la colline puis forge le collier à grelot (2 baies) ; Kenji révèle les sources ; q1 (touche F et bouton), q2, q3, q4 (touche R / bouton Familier), q9 (hibou, 2 familiers actifs), q6 (touche G et bouton), q7 (touche H et bouton), q10 (touche F et bouton), q8 (touche G et bouton), bannière « Aventure terminée ! » visible ; fin : 10 quêtes `done`, 382 kobans, 640 XP, niveau 5, sac { thé 4, herbe 6, baie 3 }, collier forgé, 2 familiers. Seule erreur console : `favicon.ico` 404 (préexistante).
+- Brouillard et zones connues : au départ, sources et colline ni connues ni explorées (compteur d'envois du masque 1 → 31 en fin de parcours) ; les quatre nouveaux quartiers sont explorés, sources et colline connues et explorées, le coin hors zone (−68 ; −82) reste non exploré. `fog-ext.mjs` (8/8) : cadre par défaut sans brume ; après la révélation de la colline par Tetsu (clic réel) et un glissé au clic maintenu vers la colline (dézoom, pan 15,05 / −4,68, ratio 0,999), 5 points de sonde sur 30 sont en zone connue non explorée (voile clair, hachures, pointillés) et 5 en brume dense, joueur immobile (8,8 ; −20,4), vue revenue au personnage au relâchement.
+- Ancienne sauvegarde (`old-save.mjs`) : (a) grille 72 × 74 et quêtes q1, q3, q4 faites : 20 contrôles, 0 échec ; « Continuer » visible, reprise par clic souris réel, nom conservé, habillage complété, `explored` à 9 000 cases ; les anciennes cases (30,40) (−8,25 ; −5,25) et (60,10) (36,75 ; −50,25) restent explorées, (5,5) (−45,75 ; −57,75) non ; q1 à q4 conservées, q5 disponible, q6, q7 et q9 ouvertes par `reconcileUnlocks`, q8 et q10 verrouillées ; Journal ouvert (quêtes anciennes et nouvelles listées) ; salon de thé atteignable, prompt « Parler à Yuzu » ; aucune écriture de sauvegarde pendant 6,5 s au repos. (b) sans champ `explored` : 18 contrôles, 0 échec ; grille reconstruite en disque de 24,75 u autour de (0 ; 6,5), cellules lointaines non explorées, mêmes déblocages.
+- CPU au repos (`idle-cpu.mjs`, 1280×720, `Performance.getMetrics`), comparé au même test sur le build de référence `3ee3fea` : création 0,011 s / 10 s (0,11 %) contre 0,005 s (0,05 %) ; en jeu au repos pendant 12 s : 1,465 s (12,19 % d'un cœur) contre 1,374 s (11,43 %) ; après une marche puis 8 s : 0,984 s (12,28 %) contre 0,942 s (11,75 %). Même boucle unique (`requestAnimationFrame` 30,2/s dans les deux builds, 30,6 / 30,5 en création), aucun rendu d'aperçu supplémentaire (`previewRenders` 1, delta 0), aucune sauvegarde écrite sans changement d'état (`saveWrites` delta 0 au repos ; une écriture après la marche puis plus rien, 3 dans les deux builds).
+- Captures : 33 nouvelles (246 à 278) en 1280×720 et 820×1180 (tactile) : HUD à trois sorts, vergers et salon de thé, bocage, forge, auberge, colline et carillon, sources (étang, fleur de lune, brume avant et après Souffle), bannière de fin, HUD avec prompt long en 820×1180, ancienne sauvegarde (création, journal, salon de thé), brouillard et zone connue sur la carte agrandie.
+
+Non vérifié : tablette physique (tactile simulé par CDP) ; téléphone 390×844 non recapturé pour cette passe ; le CPU en jeu au repos dépend du rendu logiciel headless (SwiftShader) et n'a pas été mesuré sur GPU réel ; les captures de scène des nouveaux quartiers ont été prises après téléportation de test (harnais), seuls les dialogues, récoltes, sorts et déplacements de contrôle passant par des clics et touches réels. Près de la nappe de brume 0, la canopée de l'arbre sacré peut masquer le personnage selon l'angle de caméra (occlusion 2,5D habituelle ; le bouton d'action reste lisible et une rotation de caméra dégage la vue).
+
 ### Non vérifié / limites connus
 
 - Pas de test sur tablette physique : le tactile est simulé (événements pointeur tactiles).
@@ -1198,4 +1239,37 @@ devant le corps, détaché du kasa ; les captures livrées utilisent 0°, ±30°
 | `243-ancienne-sauvegarde-creation-1280x720.png` | Ancienne sauvegarde chargée : création, bouton « Reprendre » visible, champs manquants complétés |
 | `244-ancienne-sauvegarde-plateau-1280x720.png` | Ancienne sauvegarde : personnage en jeu (bandeau, robe, aucun accessoire) |
 | `245-ancienne-sauvegarde-sac-1280x720.png` | Ancienne sauvegarde : portrait dans le Sac |
+| `246-hud-trois-sorts-1280x720.png` | Extension, 1280×720 : HUD à trois sorts (Feu-follet, Souffle, Lueur) et trois pistes de quête |
+| `247-verger-theiers-1280x720.png` | Vergers de l'ouest : les quatre théiers (feuilles de thé) |
+| `248-verger-salon-the-1280x720.png` | Salon de thé de Yuzu, quête « Le thé des vergers » terminée |
+| `249-bocage-forge-1280x720.png` | Bocage de l'est : forge de Tetsu, prompt « Parler à Tetsu le forgeron » |
+| `250-bocage-est-auberge-1280x720.png` | Bocage de l'est : auberge et place du quartier |
+| `251-sanctuaire-braseros-1280x720.png` | Sanctuaire : braseros éveillés (quête 4, non régression) |
+| `252-colline-carillon-1280x720.png` | Colline aux carillons : carillon animé au Souffle, objectif 1/3 |
+| `253-colline-haru-1280x720.png` | Colline : Haru, facteur de carillons |
+| `254-sources-etang-1280x720.png` | Sources du Grand Renard : étang, Aki et lanterne des sources |
+| `255-sources-fleur-lune-1280x720.png` | Sources : fleur de lune à faire éclore à la Lueur |
+| `256-sources-lanternes-1280x720.png` | Sources : lanternes allumées au Feu-follet (quête 10) |
+| `257-sources-brume-1280x720.png` | Sources : nappe de brume avant le Souffle (caméra pivotée) |
+| `258-sources-brume-dissipee-1280x720.png` | Sources : nappe dissipée au Souffle, toast « Nappes de brume dissipées : 1/3 » |
+| `259-fin-aventure-1280x720.png` | Fin d'aventure : bannière « Aventure terminée ! » (10 quêtes, niveau max) |
+| `260-hud-trois-sorts-820x1180.png` | Extension, 820×1180 (tactile) : HUD à trois sorts |
+| `261-verger-theiers-820x1180.png` | Vergers : théiers |
+| `262-verger-salon-the-820x1180.png` | Salon de thé de Yuzu |
+| `263-bocage-forge-820x1180.png` | Bocage : forge et prompt d'interaction |
+| `264-bocage-est-auberge-820x1180.png` | Bocage : auberge |
+| `265-sanctuaire-braseros-820x1180.png` | Sanctuaire : braseros |
+| `266-colline-carillon-820x1180.png` | Colline : carillon au Souffle |
+| `267-colline-haru-820x1180.png` | Colline : Haru |
+| `268-sources-etang-820x1180.png` | Sources : étang et Aki |
+| `269-sources-fleur-lune-820x1180.png` | Sources : fleur de lune |
+| `270-sources-lanternes-820x1180.png` | Sources : lanternes allumées |
+| `271-sources-brume-820x1180.png` | Sources : nappe de brume |
+| `272-fin-aventure-820x1180.png` | Fin d'aventure : bannière « Aventure terminée ! » |
+| `273-hud-prompt-interaction-820x1180.png` | HUD 820×1180 : prompt long et trois sorts, aucun chevauchement |
+| `274-ancienne-sauvegarde-creation-1280x720.png` | Ancienne sauvegarde : écran de création, bouton « Continuer » |
+| `275-ancienne-sauvegarde-journal-1280x720.png` | Ancienne sauvegarde : Journal (quêtes conservées et nouvelles quêtes débloquées) |
+| `276-ancienne-sauvegarde-salon-the-1280x720.png` | Ancienne sauvegarde : salon de thé atteint, prompt « Parler à Yuzu » |
+| `277-brouillard-vue-defaut-1280x720.png` | Vue par défaut sur la carte agrandie : aucune brume dans le cadre |
+| `278-brouillard-zone-connue-colline-1280x720.png` | Fond déplacé vers la colline : zone connue (voile, hachures, pointillés) et brume dense au-delà |
 | `prototype-iso.png` | Ancien prototype isométrique (avant MVP) |

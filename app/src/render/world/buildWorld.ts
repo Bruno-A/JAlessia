@@ -15,7 +15,7 @@ import {
   ROPE, PLATFORM, DEN_MOUND, BRIDGE_DECK, BRIDGE_DECK_ALT, BRIDGE_BEAM, LEAF, LEAF_LIGHT, BLOSSOM,
   BAMBOO_1, BAMBOO_2, BAMBOO_3, TRUNK, TRUNK_DARK, GRASS_1, GRASS_2, SNOW, MOUNTAIN_1,
   WATER, GROUND, GROUND_PLAZA, GROUND_RING, GROUND_PATH, GROUND_PATH_EDGE, GROUND_SAFE, GROUND_CLEARING, GROUND_BANK,
-  LANTERN_GLOW, FLOWER_ROSE, FLOWER_GOLD, FLOWER_PINK, STEM,
+  LANTERN_GLOW, FLOWER_ROSE, FLOWER_GOLD, FLOWER_PINK, STEM, POND_RIM,
 } from "../../palette";
 
 type Opts = { toneShift?: number; outline?: boolean };
@@ -379,7 +379,7 @@ export function buildStaticWorld(): WorldRender {
 
   // ---------- Sol ----------
   const ground = new EngravingBatch();
-  ground.add(new THREE.PlaneGeometry(130, 130), xform(0, 0, 0, -Math.PI / 2, 0, 0), GROUND, { toneShift: -0.04, outline: false });
+  ground.add(new THREE.PlaneGeometry(180, 180), xform(0, 0, 0, -Math.PI / 2, 0, 0), GROUND, { toneShift: -0.04, outline: false });
 
   // Place du village
   ground.add(new THREE.CircleGeometry(4.6, 40), xform(0, 0.018, 1.5, -Math.PI / 2, 0, 0), GROUND_PLAZA, { toneShift: -0.1, outline: false });
@@ -389,6 +389,10 @@ export function buildStaticWorld(): WorldRender {
   ground.add(new THREE.CircleGeometry(4.4, 32), xform(6, 0.018, -27.4, -Math.PI / 2, 0, 0), GROUND_SAFE, { toneShift: -0.14, outline: false });
   // Clairiere du renardeau
   ground.add(new THREE.CircleGeometry(4.2, 28), xform(-12.4, 0.018, -26.6, -Math.PI / 2, 0, 0), GROUND_CLEARING, { toneShift: -0.13, outline: false });
+  // Clairiere des sources : etang, bergeloue et eau
+  ground.add(new THREE.CircleGeometry(4.0, 32), xform(W.SOURCE_POND.x, 0.018, W.SOURCE_POND.z, -Math.PI / 2, 0, 0), GROUND_SAFE, { toneShift: -0.12, outline: false });
+  ground.add(new THREE.CircleGeometry(W.SOURCE_POND.r + 0.1, 32), xform(W.SOURCE_POND.x, 0.03, W.SOURCE_POND.z, -Math.PI / 2, 0, 0), WATER, { toneShift: -0.02, outline: false });
+  ground.add(new THREE.RingGeometry(W.SOURCE_POND.r + 0.1, W.SOURCE_POND.r + 0.32, 32), xform(W.SOURCE_POND.x, 0.035, W.SOURCE_POND.z, -Math.PI / 2, 0, 0), POND_RIM, { toneShift: -0.2, outline: false });
 
   // Sentiers
   for (const path of W.PATHS) {
@@ -400,7 +404,7 @@ export function buildStaticWorld(): WorldRender {
   }
 
   // Berges de la riviere
-  ground.add(riverRibbonGeometry(W.riverZ, -60, 60, W.RIVER_HALF_WIDTH + 0.55, 0.014, 2), new THREE.Matrix4(), GROUND_BANK, {
+  ground.add(riverRibbonGeometry(W.riverZ, -90, 90, W.RIVER_HALF_WIDTH + 0.55, 0.014, 2), new THREE.Matrix4(), GROUND_BANK, {
     toneShift: -0.13,
     outline: false,
   });
@@ -425,7 +429,7 @@ export function buildStaticWorld(): WorldRender {
     toneShift: -0.02,
     seed: 2.1,
   });
-  const water = new THREE.Mesh(riverRibbonGeometry(W.riverZ, -60, 60, W.RIVER_HALF_WIDTH + 0.05, 0.045, 1.5), waterMat);
+  const water = new THREE.Mesh(riverRibbonGeometry(W.riverZ, -90, 90, W.RIVER_HALF_WIDTH + 0.05, 0.045, 1.5), waterMat);
   water.name = "water";
   water.frustumCulled = false;
   group.add(water);
@@ -440,6 +444,22 @@ export function buildStaticWorld(): WorldRender {
     else if (b.kind === "stall") addStall(props, b);
     else if (b.kind === "kiosk") addKiosk(props, b);
     else addMonument(props, { x: b.x, z: b.z });
+    // Cheminee de la forge et enseigne de l'auberge (bocage de l'est)
+    if (b.id === "forge") {
+      const base = xform(b.x, 0, b.z);
+      part(props, base, new THREE.BoxGeometry(0.56, 1.5, 0.56), xform(b.hw - 0.75, 2.95, -0.45), STONE_DARK);
+      part(props, base, new THREE.BoxGeometry(0.7, 0.14, 0.7), xform(b.hw - 0.75, 3.76, -0.45), STONE);
+      part(props, base, new THREE.BoxGeometry(0.34, 0.3, 0.34), xform(b.hw - 0.75, 3.98, -0.45), CLAY);
+    }
+    if (b.id === "auberge") {
+      const base = xform(b.x, 0, b.z);
+      part(props, base, new THREE.BoxGeometry(1.72, 0.5, 0.09), xform(0, 1.62, b.hd - 0.08), SIGN);
+      part(props, base, new THREE.BoxGeometry(1.9, 0.12, 0.13), xform(0, 1.92, b.hd - 0.08), WOOD_DARK);
+      part(props, base, new THREE.BoxGeometry(0.16, 0.3, 0.07), xform(0, 1.62, b.hd - 0.02), TORII_RED);
+      for (const sx of [-1, 1]) {
+        part(props, base, new THREE.BoxGeometry(0.16, 0.22, 0.12), xform(sx * 1.22, 1.16, b.hd - 0.08), LANTERN_GLOW, { toneShift: 0.2 });
+      }
+    }
   }
   addMonument(props, W.MONUMENT);
 
@@ -488,14 +508,15 @@ export function buildStaticWorld(): WorldRender {
   const tuft = new THREE.ConeGeometry(0.035, 0.26, 5);
   let placed = 0;
   let attempts = 0;
-  while (placed < 230 && attempts < 4000) {
+  while (placed < 430 && attempts < 7000) {
     attempts += 1;
-    const x = (rand() - 0.5) * 56;
-    const z = -40 + rand() * 58;
+    const x = -46 + rand() * 98;
+    const z = -63 + rand() * 80;
     if (!W.canStand(x, z, 0.05)) continue;
     if (distToPaths(x, z) < 1.25) continue;
     if (Math.hypot(x - 0, z - 1.5) < 4.9) continue;
     if (W.inSanctuaryPlatform(x, z) || Math.hypot(x - 6, z + 27.4) < 4.6 || Math.hypot(x + 12.4, z + 26.6) < 4.4) continue;
+    if (Math.hypot(x - W.SOURCE_POND.x, z - W.SOURCE_POND.z) < W.SOURCE_POND.r + 1.3) continue;
     if (Math.abs(z - W.riverZ(x)) < 2.9) continue;
     const g = 0.8 + rand() * 0.5;
     const tint = rand() > 0.5 ? GRASS_1 : GRASS_2;
@@ -511,13 +532,14 @@ export function buildStaticWorld(): WorldRender {
   const flower = new THREE.SphereGeometry(0.055, 6, 5);
   let flowers = 0;
   attempts = 0;
-  while (flowers < 90 && attempts < 3000) {
+  while (flowers < 160 && attempts < 5000) {
     attempts += 1;
-    const x = (rand() - 0.5) * 54;
-    const z = -38 + rand() * 55;
+    const x = -46 + rand() * 98;
+    const z = -63 + rand() * 80;
     if (!W.canStand(x, z, 0.05)) continue;
     if (distToPaths(x, z) < 1.15) continue;
     if (Math.hypot(x - 0, z - 1.5) < 4.9) continue;
+    if (Math.hypot(x - W.SOURCE_POND.x, z - W.SOURCE_POND.z) < W.SOURCE_POND.r + 1.1) continue;
     if (Math.abs(z - W.riverZ(x)) < 2.8) continue;
     const tint = rand() > 0.55 ? FLOWER_ROSE : rand() > 0.4 ? FLOWER_GOLD : FLOWER_PINK;
     props.add(flower, xform(x, 0.2, z), tint, { outline: false });

@@ -18,6 +18,7 @@ import {
   SASH_CHOICES,
   SHOP_BAIE_PRICE,
   SHOP_BELL_PRICE,
+  SPELL_IDS,
   TAIL_CHOICES,
   activeFamiliars,
   addWardrobeEntry,
@@ -38,6 +39,7 @@ import {
   type OutfitLook,
   type QuestId,
   type QuestStatus,
+  type SpellId,
 } from "../simulation/state";
 import type { DialogNode } from "../simulation/dialogs";
 import { NPCS } from "../simulation/worldData";
@@ -56,7 +58,7 @@ export interface UIHandlers {
   startGame(char: CharacterInfo): void;
   continueGame(): void;
   interact(): void;
-  castSpell(): void;
+  castSpell(spell: SpellId): void;
   familiarAbility(): void;
   rotateCamera(dir: 1 | -1): void;
   zoomCamera(factor: number): void;
@@ -79,7 +81,7 @@ export interface UIHandlers {
   /** Derniere sauvegarde reussie : horodatage et origine (null si aucune). */
   getSaveInfo(): SaveStatusInfo;
   getPrompt(): string | null;
-  getSpellReady(): boolean;
+  getSpellStates(): Record<SpellId, { ready: boolean; target: boolean }>;
   getFamiliarAbility(): { has: boolean; cooldownRatio: number; target: boolean };
 }
 
@@ -255,6 +257,7 @@ export function createUI(): UI {
   let welcomeVisible = false;
   let toastTimer = 0;
   let bannerTimer = 0;
+  let bannerHideTimer = 0;
   let resetArmed = false;
   // Panneau Sac : cle de l'objet dont le detail est affiche sous la grille (null = aucune selection).
   let bagSelected: ItemId | null = null;
@@ -776,8 +779,11 @@ export function createUI(): UI {
   const questObjectives = byId("hud-quest-objectives");
   const interactBtn = byId<HTMLButtonElement>("btn-interact");
   const interactLabel = byId("btn-interact-label");
-  const spellBtn = byId<HTMLButtonElement>("btn-spell");
-  const spellCd = byId("spell-cd");
+  const spellButtons: Record<SpellId, { btn: HTMLButtonElement; cd: HTMLElement }> = {
+    feu: { btn: byId<HTMLButtonElement>("btn-spell-feu"), cd: byId("spell-cd-feu") },
+    souffle: { btn: byId<HTMLButtonElement>("btn-spell-souffle"), cd: byId("spell-cd-souffle") },
+    lueur: { btn: byId<HTMLButtonElement>("btn-spell-lueur"), cd: byId("spell-cd-lueur") },
+  };
   const familiarBtn = byId<HTMLButtonElement>("btn-familiar");
   const familiarCd = byId("familiar-cd");
   const toastEl = byId("hud-toast");
@@ -808,7 +814,7 @@ export function createUI(): UI {
   byId("btn-zoom-in").addEventListener("click", () => handlers.zoomCamera(0.86));
   byId("btn-zoom-out").addEventListener("click", () => handlers.zoomCamera(1.16));
   interactBtn.addEventListener("click", () => handlers.interact());
-  spellBtn.addEventListener("click", () => handlers.castSpell());
+  for (const id of SPELL_IDS) spellButtons[id].btn.addEventListener("click", () => handlers.castSpell(id));
   familiarBtn.addEventListener("click", () => handlers.familiarAbility());
   byId("dialog-close").addEventListener("click", () => closeDialog());
   byId("panel-close").addEventListener("click", () => closePanel());
@@ -952,6 +958,8 @@ export function createUI(): UI {
       add("Regarder autour", "Maintenez le clic ou le doigt puis faites glisser le fond (la vue revient au personnage au relâchement)");
       add("Parler, examiner, cueillir", "Bouton « Interagir » ou touche Espace / Entrée (ou touchez l'élément)");
       add("Feu-follet (Sorcier)", "Bouton « Feu-follet » ou touche F — rallume les lanternes");
+      add("Souffle (Sorcier)", "Bouton « Souffle » ou touche G — fait chanter les carillons et dissipe la brume");
+      add("Lueur (Sorcier)", "Bouton « Lueur » ou touche H — fait éclore les fleurs de lune");
       add("Pouvoir du familier", "Bouton « Familier » ou touche R — éveille les braseros");
       add("Caméra", "Boutons ⟲ ⟳ (+ / −) ou molette et pincement à deux doigts");
       add("Menus", "Boutons Journal, Sac, Familiers, Paramètres (touches J, I, C, P)");
@@ -1264,7 +1272,9 @@ export function createUI(): UI {
           questTitle.textContent = "Quête disponible";
           questGiver.textContent = "";
           questObjectives.append(objectiveRow(`Allez voir ${first.giverName} : « ${first.title} »`, 0, 1, false));
-          if (avail.length > 1) questObjectives.append(objectiveRow(`Autre piste : ${QUESTS[avail[1]].giverName}`, 0, 1, false));
+          for (let i = 1; i < Math.min(3, avail.length); i += 1) {
+            questObjectives.append(objectiveRow(`Autre piste : ${QUESTS[avail[i]].giverName}`, 0, 1, false));
+          }
         } else {
           questTitle.textContent = "Toutes les quêtes sont terminées";
           questGiver.textContent = "Aventure du MVP accomplie";
@@ -1279,9 +1289,14 @@ export function createUI(): UI {
       } else {
         interactBtn.classList.add("hidden");
       }
-      const spellReady = handlers.getSpellReady();
-      spellBtn.classList.toggle("is-dim", !spellReady);
-      spellCd.textContent = spellReady ? "" : "…";
+      const spellStates = handlers.getSpellStates();
+      for (const id of SPELL_IDS) {
+        const st = spellStates[id];
+        const { btn, cd } = spellButtons[id];
+        btn.classList.toggle("is-dim", !st.ready);
+        btn.classList.toggle("is-target", st.target && st.ready);
+        cd.textContent = st.ready ? "" : "…";
+      }
       const fam = handlers.getFamiliarAbility();
       familiarBtn.classList.toggle("is-dim", !fam.has || fam.cooldownRatio > 0);
       familiarBtn.classList.toggle("is-target", fam.has && fam.target && fam.cooldownRatio <= 0);
@@ -1305,9 +1320,11 @@ export function createUI(): UI {
       bannerEl.classList.remove("hidden");
       bannerEl.classList.add("is-visible");
       window.clearTimeout(bannerTimer);
+      // Annule aussi le masquage differe d'une banniere precedente : sinon il cacherait celle-ci.
+      window.clearTimeout(bannerHideTimer);
       bannerTimer = window.setTimeout(() => {
         bannerEl.classList.remove("is-visible");
-        window.setTimeout(() => bannerEl.classList.add("hidden"), 350);
+        bannerHideTimer = window.setTimeout(() => bannerEl.classList.add("hidden"), 350);
       }, ms);
     },
     showWelcome(title: string, sub: string, actionLabel = "Commencer") {

@@ -7,7 +7,7 @@
 import {
   WALL, WALL_WARM, WALL_SAND, WALL_PEACH, ROOF_CORAL, ROOF_PEACH, ROOF_PEACH_LIGHT, ROOF_ROSE, ROOF_MINT, TORII_RED, LEAF, PINE,
   BLOSSOM, SACRED_LEAF, ROCK, ROCK_LIGHT, ROCK_DARK, MOUNTAIN_1, MOUNTAIN_2, MOUNTAIN_3, MOUNTAIN_4, FUR_ROUX, FUR_AMBRE,
-  FUR_CREAM, FUR_GREYLILAC, FUR_APRICOT, ROBE_INDIGO, ROBE_MOUSSE, ROBE_ROSE, ROBE_TEAL, ROBE_PEACH, ROBE_TANGERINE,
+  FUR_CREAM, FUR_GREYLILAC, FUR_APRICOT, FUR_ARGENTE, ROBE_INDIGO, ROBE_MOUSSE, ROBE_ROSE, ROBE_TEAL, ROBE_PEACH, ROBE_TANGERINE,
   SASH_GOLD, SASH_CREAM, SASH_SAND, SASH_ROSE,
 } from "../palette";
 
@@ -71,6 +71,20 @@ export function groundHeight(x: number, z: number): number {
 
 const VILLAGE = { x: 0, z: 1.5, rx: 19, rz: 14 };
 const ZONE = { x: 1, z: -26.5, rx: 24, rz: 11 };
+const VILLAGE_EST = { x: 31.5, z: 2.5, rx: 15, rz: 12 };
+const VILLAGE_OUEST = { x: -31.5, z: 4, rx: 14, rz: 12 };
+const SOURCES = { x: 1, z: -51.5, rx: 25, rz: 9.5 };
+const COLLINE = { x: 36.5, z: -29, rx: 13.5, rz: 12 };
+/** Passages etroits entre deux zones (rectangle praticable). */
+const CORRIDORS = [
+  // Bois -> sources du Grand Renard (entre les rochers -6.6,-36 et 1.8,-37.2)
+  { x0: -4.3, x1: -0.4, z0: -43.2, z1: -35.8 },
+  // Bois -> colline aux carillons (entre les rochers 23.4,-30.6 et 24.4,-24)
+  { x0: 22.8, x1: 26.6, z0: -29.2, z1: -25.4 },
+];
+
+/** Bornes du suivi de camera (le personnage reste dans le monde agrandi). */
+export const CAMERA_BOUNDS = { minX: -46, maxX: 51.5, minZ: -62, maxZ: 17.5 };
 
 export const SANCTUARY_PLATFORM = { x: 6, z: -29.5, hw: 3.5, hd: 2.7, height: 0.2 };
 
@@ -111,6 +125,17 @@ export const BUILDINGS: BuildingDef[] = [
   { id: "maison_3", kind: "house", x: 14.5, z: 9.5, hw: 2.0, hd: 1.8, roof: ROOF_PEACH, tint: WALL },
   { id: "maison_4", kind: "house", x: -4.0, z: 13.2, hw: 2.2, hd: 1.7, roof: ROOF_PEACH_LIGHT, tint: WALL_PEACH },
   { id: "maison_5", kind: "house", x: 4.2, z: 13.4, hw: 2.2, hd: 1.7, roof: ROOF_PEACH, tint: WALL },
+  // Bocage de l'est : auberge, forge et maisons
+  { id: "auberge", kind: "house", x: 31.2, z: -3.6, hw: 2.8, hd: 2.2, roof: ROOF_CORAL, tint: WALL_WARM },
+  { id: "forge", kind: "house", x: 38.6, z: 2.0, hw: 2.2, hd: 2.0, roof: ROOF_PEACH_LIGHT, tint: WALL_PEACH },
+  { id: "maison_est_1", kind: "house", x: 26.8, z: 8.4, hw: 2.0, hd: 1.8, roof: ROOF_PEACH, tint: WALL },
+  { id: "maison_est_2", kind: "house", x: 40.2, z: 9.0, hw: 2.0, hd: 1.8, roof: ROOF_PEACH_LIGHT, tint: WALL_PEACH },
+  { id: "maison_est_3", kind: "house", x: 24.0, z: -6.0, hw: 2.0, hd: 1.8, roof: ROOF_PEACH, tint: WALL },
+  // Vergers de l'ouest : salon de thé, serre et maisons
+  { id: "salon_the", kind: "kiosk", x: -29.6, z: 8.8, hw: 2.2, hd: 1.6, roof: ROOF_MINT, tint: WALL_SAND },
+  { id: "serre", kind: "house", x: -36.8, z: -0.6, hw: 2.4, hd: 1.9, roof: ROOF_MINT, tint: WALL_PEACH },
+  { id: "maison_ouest_1", kind: "house", x: -26.2, z: -1.4, hw: 2.0, hd: 1.8, roof: ROOF_PEACH, tint: WALL },
+  { id: "maison_ouest_2", kind: "house", x: -40.2, z: 7.6, hw: 2.0, hd: 1.8, roof: ROOF_PEACH_LIGHT, tint: WALL_PEACH },
 ];
 
 export interface ToriiDef {
@@ -157,6 +182,27 @@ export const TREES: TreeDef[] = [
   { x: -11.6, z: -18.9, scale: 0.85, kind: "blossom", tint: BLOSSOM },
   // Arbre sacre du sanctuaire
   { x: 6, z: -34.6, scale: 1.9, kind: "sacred", tint: SACRED_LEAF },
+  // Bocage de l'est
+  { x: 22.6, z: 10.2, scale: 0.95, kind: "blossom", tint: BLOSSOM },
+  { x: 33.4, z: 12.4, scale: 1.05, kind: "blossom", tint: BLOSSOM },
+  { x: 36.0, z: 11.8, scale: 1.0, kind: "broad", tint: LEAF },
+  { x: 43.8, z: 1.0, scale: 1.05, kind: "pine", tint: PINE },
+  { x: 21.2, z: 5.8, scale: 0.9, kind: "broad", tint: LEAF },
+  // Vergers de l'ouest
+  { x: -21.4, z: 8.8, scale: 0.95, kind: "blossom", tint: BLOSSOM },
+  { x: -37.6, z: 11.8, scale: 1.05, kind: "blossom", tint: BLOSSOM },
+  { x: -43.4, z: -2.2, scale: 1.0, kind: "pine", tint: PINE },
+  { x: -33.4, z: -4.6, scale: 0.95, kind: "broad", tint: LEAF },
+  // Sources du Grand Renard
+  { x: -21.6, z: -54.2, scale: 1.1, kind: "pine", tint: PINE },
+  { x: -14.0, z: -58.4, scale: 1.05, kind: "broad", tint: LEAF },
+  { x: 20.6, z: -56.6, scale: 1.1, kind: "pine", tint: PINE },
+  { x: -5.2, z: -58.0, scale: 1.0, kind: "broad", tint: LEAF },
+  // Colline aux carillons
+  { x: 44.0, z: -34.0, scale: 1.05, kind: "blossom", tint: BLOSSOM },
+  { x: 31.6, z: -31.8, scale: 0.95, kind: "blossom", tint: BLOSSOM },
+  { x: 27.4, z: -34.6, scale: 1.0, kind: "pine", tint: PINE },
+  { x: 40.4, z: -20.4, scale: 1.0, kind: "broad", tint: LEAF },
 ];
 
 export interface BambooClusterDef {
@@ -183,6 +229,12 @@ export const BAMBOO: BambooClusterDef[] = [
   { x: -16.6, z: 12.8, count: 6, radius: 0.85, height: 4.4 },
   { x: -15.6, z: 0.6, count: 5, radius: 0.7, height: 4.0 },
   { x: 16.0, z: 6.6, count: 6, radius: 0.8, height: 4.2 },
+  // Bocage de l'est
+  { x: 44.6, z: 6.2, count: 7, radius: 0.85, height: 4.6 },
+  // Vergers de l'ouest
+  { x: -43.6, z: 3.2, count: 6, radius: 0.8, height: 4.4 },
+  // Sources du Grand Renard
+  { x: -8.4, z: -52.4, count: 7, radius: 0.85, height: 4.8 },
 ];
 
 export interface RockDef {
@@ -217,6 +269,37 @@ export const ROCKS: RockDef[] = [
   { x: 18.6, z: 8.4, rx: 1.1, ry: 0.7, rz: 1.0, tint: ROCK },
   { x: 0.6, z: 15.8, rx: 1.4, ry: 0.7, rz: 0.9, tint: ROCK },
   { x: -9.6, z: 15.4, rx: 1.2, ry: 0.6, rz: 0.9, tint: ROCK },
+  // Bords du bocage de l'est
+  { x: 45.4, z: 2.4, rx: 1.1, ry: 0.65, rz: 0.95, tint: ROCK_LIGHT },
+  { x: 44.8, z: -6.6, rx: 1.4, ry: 0.8, rz: 1.1, tint: ROCK },
+  { x: 20.6, z: -9.6, rx: 1.2, ry: 0.7, rz: 1.0, tint: ROCK_LIGHT },
+  { x: 27.6, z: 13.4, rx: 1.3, ry: 0.7, rz: 0.9, tint: ROCK },
+  { x: 41.4, z: 13.0, rx: 1.1, ry: 0.6, rz: 0.9, tint: ROCK_LIGHT },
+  { x: 46.2, z: 11.0, rx: 1.0, ry: 0.6, rz: 0.9, tint: ROCK },
+  { x: 21.4, z: 13.2, rx: 1.1, ry: 0.6, rz: 0.85, tint: ROCK_LIGHT },
+  // Bords des vergers de l'ouest
+  { x: -44.0, z: 8.8, rx: 1.2, ry: 0.7, rz: 1.0, tint: ROCK },
+  { x: -44.4, z: -6.2, rx: 1.3, ry: 0.75, rz: 1.0, tint: ROCK_LIGHT },
+  { x: -40.6, z: -8.4, rx: 1.1, ry: 0.65, rz: 0.9, tint: ROCK },
+  { x: -21.0, z: -5.4, rx: 1.2, ry: 0.7, rz: 0.95, tint: ROCK_LIGHT },
+  { x: -20.2, z: 13.0, rx: 1.1, ry: 0.6, rz: 0.85, tint: ROCK },
+  { x: -30.0, z: 14.6, rx: 1.2, ry: 0.65, rz: 0.85, tint: ROCK_LIGHT },
+  // Bords des sources du Grand Renard
+  { x: -22.4, z: -49.0, rx: 1.4, ry: 0.85, rz: 1.1, tint: ROCK_DARK },
+  { x: 11.2, z: -54.4, rx: 1.0, ry: 0.6, rz: 0.85, tint: ROCK_LIGHT },
+  { x: 11.4, z: -49.6, rx: 0.9, ry: 0.55, rz: 0.8, tint: ROCK_LIGHT },
+  { x: 9.6, z: -59.4, rx: 1.3, ry: 0.75, rz: 1.0, tint: ROCK },
+  { x: 24.0, z: -48.6, rx: 1.5, ry: 0.85, rz: 1.1, tint: ROCK_DARK },
+  { x: 21.6, z: -59.0, rx: 1.2, ry: 0.7, rz: 0.95, tint: ROCK },
+  { x: -17.8, z: -58.6, rx: 1.3, ry: 0.75, rz: 1.0, tint: ROCK_LIGHT },
+  { x: -4.2, z: -53.0, rx: 0.85, ry: 0.5, rz: 0.75, tint: ROCK_LIGHT },
+  // Bords de la colline aux carillons
+  { x: 27.2, z: -36.2, rx: 1.4, ry: 0.85, rz: 1.1, tint: ROCK_DARK },
+  { x: 48.0, z: -31.4, rx: 1.3, ry: 0.8, rz: 1.0, tint: ROCK },
+  { x: 45.8, z: -21.4, rx: 1.2, ry: 0.7, rz: 0.95, tint: ROCK_LIGHT },
+  { x: 48.6, z: -37.0, rx: 1.2, ry: 0.7, rz: 0.95, tint: ROCK },
+  { x: 37.0, z: -39.2, rx: 1.3, ry: 0.75, rz: 1.0, tint: ROCK_LIGHT },
+  { x: 25.4, z: -20.0, rx: 1.0, ry: 0.6, rz: 0.9, tint: ROCK },
 ];
 
 export interface DecorLanternDef {
@@ -236,6 +319,17 @@ export const DECOR_LANTERNS: DecorLanternDef[] = [
   { x: 8.4, z: -22.0, lit: true },
   { x: 3.0, z: -23.6, lit: true },
   { x: -5.6, z: -24.6, lit: true },
+  // Bocage de l'est
+  { x: 22.6, z: 3.6, lit: true },
+  { x: 31.4, z: 3.8, lit: true },
+  // Vergers de l'ouest
+  { x: -22.6, z: 5.4, lit: true },
+  { x: -31.4, z: 5.6, lit: true },
+  // Sources du Grand Renard
+  { x: -4.6, z: -46.0, lit: true },
+  // Colline aux carillons
+  { x: 30.6, z: -28.6, lit: true },
+  { x: 39.6, z: -30.8, lit: true },
 ];
 
 /** Statues de renard (gardiennes). */
@@ -259,19 +353,21 @@ export interface MountainDef {
 }
 
 export const MOUNTAINS: MountainDef[] = [
-  { x: -46, z: -30, radius: 16, height: 20, tint: MOUNTAIN_1 },
-  { x: -34, z: -52, radius: 15, height: 24, tint: MOUNTAIN_2 },
-  { x: -10, z: -58, radius: 17, height: 26, tint: MOUNTAIN_2 },
-  { x: 16, z: -58, radius: 16, height: 22, tint: MOUNTAIN_2 },
-  { x: 40, z: -48, radius: 15, height: 24, tint: MOUNTAIN_4 },
-  { x: 50, z: -24, radius: 14, height: 18, tint: MOUNTAIN_1 },
-  { x: 50, z: 6, radius: 13, height: 15, tint: MOUNTAIN_3 },
-  { x: 42, z: 32, radius: 15, height: 18, tint: MOUNTAIN_2 },
-  { x: 16, z: 48, radius: 16, height: 16, tint: MOUNTAIN_1 },
-  { x: -12, z: 50, radius: 16, height: 18, tint: MOUNTAIN_2 },
-  { x: -38, z: 38, radius: 15, height: 20, tint: MOUNTAIN_2 },
-  { x: -52, z: 10, radius: 14, height: 17, tint: MOUNTAIN_1 },
-  { x: -52, z: -8, radius: 13, height: 18, tint: MOUNTAIN_2 },
+  { x: -30, z: -80, radius: 13, height: 20, tint: MOUNTAIN_1 },
+  { x: -6, z: -82, radius: 14, height: 24, tint: MOUNTAIN_2 },
+  { x: 22, z: -80, radius: 13, height: 26, tint: MOUNTAIN_2 },
+  { x: 46, z: -74, radius: 12, height: 22, tint: MOUNTAIN_2 },
+  { x: 72, z: -44, radius: 12, height: 24, tint: MOUNTAIN_4 },
+  { x: 66, z: -8, radius: 11, height: 18, tint: MOUNTAIN_1 },
+  { x: 68, z: 24, radius: 12, height: 15, tint: MOUNTAIN_3 },
+  { x: 42, z: 34, radius: 12, height: 18, tint: MOUNTAIN_2 },
+  { x: 12, z: 38, radius: 12, height: 16, tint: MOUNTAIN_1 },
+  { x: -14, z: 38, radius: 12, height: 18, tint: MOUNTAIN_2 },
+  { x: -40, z: 32, radius: 12, height: 20, tint: MOUNTAIN_2 },
+  { x: -62, z: 8, radius: 12, height: 17, tint: MOUNTAIN_1 },
+  { x: -58, z: -30, radius: 12, height: 18, tint: MOUNTAIN_2 },
+  { x: -44, z: -64, radius: 13, height: 20, tint: MOUNTAIN_2 },
+  { x: 60, z: -54, radius: 15, height: 24, tint: MOUNTAIN_4 },
 ];
 
 // --- PNJ -------------------------------------------------------------------------
@@ -371,6 +467,85 @@ export const NPCS: NpcDef[] = [
     tails: 1,
     hat: "kasa",
   },
+  // --- Habitants des nouveaux quartiers ---
+  {
+    id: "yuzu",
+    name: "Yuzu",
+    role: "Maîtresse de thé",
+    x: -29.6,
+    z: 12.4,
+    facing: 0,
+    fur: FUR_CREAM,
+    robe: ROBE_MOUSSE,
+    sash: SASH_GOLD,
+    tails: 2,
+    hat: "bandeau",
+  },
+  {
+    id: "kenji",
+    name: "Kenji",
+    role: "Jardinier des vergers",
+    x: -35.2,
+    z: 5.4,
+    facing: 0,
+    fur: FUR_AMBRE,
+    robe: ROBE_TEAL,
+    sash: SASH_CREAM,
+    tails: 1,
+    hat: "kasa",
+  },
+  {
+    id: "nao",
+    name: "Nao l'éclaireuse",
+    role: "Éclaireuse",
+    x: 24.4,
+    z: 4.6,
+    facing: -Math.PI / 2,
+    fur: FUR_ROUX,
+    robe: ROBE_INDIGO,
+    sash: SASH_CREAM,
+    tails: 1,
+    hat: "bandeau",
+  },
+  {
+    id: "tetsu",
+    name: "Tetsu le forgeron",
+    role: "Forgeron",
+    x: 38.4,
+    z: 6.0,
+    facing: 0,
+    fur: FUR_GREYLILAC,
+    robe: ROBE_TANGERINE,
+    sash: SASH_GOLD,
+    tails: 2,
+    hat: "bandeau",
+  },
+  {
+    id: "aki",
+    name: "Aki",
+    role: "Gardienne des sources",
+    x: 4.2,
+    z: -49.6,
+    facing: -1.2,
+    fur: FUR_ARGENTE,
+    robe: ROBE_ROSE,
+    sash: SASH_CREAM,
+    tails: 3,
+    hat: "none",
+  },
+  {
+    id: "haru",
+    name: "Haru",
+    role: "Facteur de carillons",
+    x: 33.8,
+    z: -25.2,
+    facing: 0,
+    fur: FUR_APRICOT,
+    robe: ROBE_PEACH,
+    sash: SASH_ROSE,
+    tails: 1,
+    hat: "kasa",
+  },
 ];
 
 // --- Cibles de quete et recoltes -----------------------------------------------------
@@ -405,6 +580,47 @@ export const BRAZIERS: Vec2[] = [
 export const DEN = { x: -14.4, z: -28.8 };
 export const RENARDEAU_SPOT: Vec2 = { x: -12.0, z: -26.4 };
 export const HIBOU_SPOT: Vec2 = { x: 10.8, z: -28.4 };
+
+/** --- Nouveaux territoires : cibles de recolte et de sorts --- */
+
+/** Etang des sources du Grand Renard (eau + bergeloue, collision circulaire). */
+export const SOURCE_POND = { x: 8, z: -52, r: 2.3 };
+
+/** Theiers du verger (Feuille de the : quete q5). */
+export const TEA_SPOTS: Vec2[] = [
+  { x: -23.0, z: 8.6 },
+  { x: -25.4, z: 11.8 },
+  { x: -34.6, z: 11.4 },
+  { x: -40.6, z: 11.8 },
+];
+
+/** Carillons de la colline (Souffle : quete q6). */
+export const WIND_CHIMES: Vec2[] = [
+  { x: 28.6, z: -22.6 },
+  { x: 36.8, z: -35.4 },
+  { x: 45.0, z: -26.8 },
+];
+
+/** Fleurs de lune des sources (Lueur : quete q7). */
+export const MOON_FLOWERS: Vec2[] = [
+  { x: -10.6, z: -48.4 },
+  { x: 2.0, z: -56.2 },
+  { x: 16.4, z: -46.2 },
+];
+
+/** Nappes de brume (Souffle : quete q8). */
+export const MISTS: Vec2[] = [
+  { x: -2.4, z: -40.4 },
+  { x: 25.2, z: -27.2 },
+  { x: 12.0, z: -46.0 },
+];
+
+/** Lanternes des sources (Feu-follet : quete q10). */
+export const SOURCE_LANTERNS: Vec2[] = [
+  { x: -15.4, z: -45.8 },
+  { x: 14.0, z: -44.8 },
+  { x: 21.0, z: -52.0 },
+];
 
 // --- Chemins (pour le rendu des sentiers) ---------------------------------------------
 
@@ -467,6 +683,57 @@ export const PATHS: Vec2[][] = [
     { x: -3.6, z: -0.4 },
     { x: -6.8, z: -1.4 },
   ],
+  // Place -> bocage de l'est (auberge, forge) et branche vers la forge
+  [
+    { x: 2.6, z: 2.2 },
+    { x: 9.5, z: 2.6 },
+    { x: 17.5, z: 2.4 },
+    { x: 23.4, z: 2.2 },
+    { x: 28.0, z: 2.2 },
+    { x: 33.4, z: 2.4 },
+    { x: 35.0, z: 2.6 },
+  ],
+  [
+    { x: 35.0, z: 2.6 },
+    { x: 36.6, z: 4.6 },
+    { x: 37.8, z: 5.6 },
+  ],
+  // Place -> vergers de l'ouest (salon de the, serre)
+  [
+    { x: -2.2, z: 3.2 },
+    { x: -9.6, z: 4.0 },
+    { x: -17.8, z: 3.6 },
+    { x: -24.4, z: 3.8 },
+    { x: -30.4, z: 4.0 },
+    { x: -35.6, z: 4.2 },
+    { x: -40.4, z: 4.4 },
+  ],
+  // Carrefour du bois -> sources du Grand Renard (contourne le plateau du sanctuaire par l'ouest)
+  [
+    { x: 4, z: -21.4 },
+    { x: 1.4, z: -25.4 },
+    { x: -0.6, z: -29.6 },
+    { x: -1.2, z: -33.0 },
+    { x: -2.0, z: -36.2 },
+    { x: -2.4, z: -39.4 },
+    { x: -2.2, z: -43.4 },
+    { x: -1.2, z: -47.4 },
+    { x: 0.6, z: -50.6 },
+    { x: 2.4, z: -50.2 },
+    { x: 3.6, z: -49.9 },
+  ],
+  // Bosquet de bambous -> colline aux carillons
+  [
+    { x: 12.6, z: -21.6 },
+    { x: 15.4, z: -23.8 },
+    { x: 19.0, z: -25.8 },
+    { x: 22.6, z: -27.1 },
+    { x: 25.6, z: -27.2 },
+    { x: 29.2, z: -27.0 },
+    { x: 33.4, z: -27.8 },
+    { x: 38.2, z: -29.2 },
+    { x: 42.6, z: -30.4 },
+  ],
 ];
 
 // --- Collisions -------------------------------------------------------------------
@@ -502,6 +769,12 @@ export function buildColliders(): { circles: CircleCollider[]; rects: RectCollid
   for (const b of BRAZIERS) circles.push({ x: b.x, z: b.z, r: 0.42, kind: "brazier" });
   circles.push({ x: DEN.x, z: DEN.z, r: 1.2, kind: "den" });
   circles.push({ x: HIBOU_SPOT.x, z: HIBOU_SPOT.z, r: 0.36, kind: "owl-post" });
+  // Nouveaux territoires : cibles de recolte et de sorts, etang des sources
+  for (const t of TEA_SPOTS) circles.push({ x: t.x, z: t.z, r: 0.45, kind: "tea" });
+  for (const c of WIND_CHIMES) circles.push({ x: c.x, z: c.z, r: 0.5, kind: "chime" });
+  for (const f of MOON_FLOWERS) circles.push({ x: f.x, z: f.z, r: 0.32, kind: "moonflower" });
+  for (const l of SOURCE_LANTERNS) circles.push({ x: l.x, z: l.z, r: 0.32, kind: "lantern" });
+  circles.push({ x: SOURCE_POND.x, z: SOURCE_POND.z, r: SOURCE_POND.r, kind: "pond" });
   for (const n of NPCS) circles.push({ x: n.x, z: n.z, r: 0.4, kind: "npc" });
 
   return { circles, rects };
@@ -514,6 +787,13 @@ export const WORLD_BOUNDS = "Vicus Kitsune et le Bois du Grand Renard";
 function insideAnyZone(x: number, z: number): boolean {
   if (inEllipse(x, z, VILLAGE)) return true;
   if (inEllipse(x, z, ZONE)) return true;
+  if (inEllipse(x, z, VILLAGE_EST)) return true;
+  if (inEllipse(x, z, VILLAGE_OUEST)) return true;
+  if (inEllipse(x, z, SOURCES)) return true;
+  if (inEllipse(x, z, COLLINE)) return true;
+  for (const c of CORRIDORS) {
+    if (x >= c.x0 && x <= c.x1 && z >= c.z0 && z <= c.z1) return true;
+  }
   if (Math.abs(x - BRIDGE.x) <= BRIDGE.halfWidth && z >= -18.4 && z <= -10.0) return true;
   return false;
 }

@@ -5,6 +5,9 @@ import {
   FLAME_OUTER, FLAME_INNER, HERB_STEM, HERB_LEAF, HERB_LEAF_LIGHT, HERB_FLOWER, HERB_CORE,
   BUSH_1, BUSH_2, BUSH_3, BUSH_TRUNK, BERRY, MARKER_QUEST, MARKER_TURNIN, MARKER_TARGET, MARKER_FAMILIAR, MARKER_BG,
   GLOW_CORE, GLOW_MID, GLOW_EDGE, GLOW_OUT, WOOD, WOOD_DARK, PAPER, TORII_RED,
+  TEA_STEM, TEA_LEAF_1, TEA_LEAF_2, TEA_LEAF_3, TEA_BUD,
+  CHIME_FRAME, CHIME_TUBE, CHIME_TUBE_ALT, MOON_PETAL, MOON_PETAL_DEEP, MOON_CORE,
+  MIST_VEIL, MIST_VEIL_DEEP,
 } from "../../palette";
 
 /**
@@ -294,6 +297,192 @@ export function buildBush(x: number, z: number): BushRig {
       });
       // Entre 1 et 2 baies restantes, on montre les premieres ; au-dela on plafonne aux 6 visuels.
       if (count > berries.length) berries.forEach((berry) => (berry.visible = true));
+    },
+  };
+}
+
+// --- Theier du verger (quete q5) -------------------------------------------------------
+
+export interface TeaRig {
+  group: THREE.Group;
+  setAvailable(available: boolean): void;
+}
+
+export function buildTeaBush(x: number, z: number): TeaRig {
+  const group = new THREE.Group();
+  group.position.set(x, 0, z);
+  group.name = "tea-bush";
+  const b = new EngravingBatch();
+  b.add(new THREE.CylinderGeometry(0.06, 0.09, 0.42, 6), xform(0, 0.21, 0), TEA_STEM);
+  const blob = new THREE.IcosahedronGeometry(1, 1);
+  b.add(blob, xform(0, 0.62, 0, 0, 0.3, 0, 0.5, 0.42, 0.48), TEA_LEAF_1);
+  b.add(blob, xform(0.36, 0.5, 0.16, 0.2, 0.8, 0, 0.34, 0.3, 0.32), TEA_LEAF_2);
+  b.add(blob, xform(-0.34, 0.52, -0.12, 0, 0.4, 0, 0.34, 0.3, 0.32), TEA_LEAF_3);
+  b.add(blob, xform(0.06, 0.9, 0.02, 0, 0.6, 0, 0.26, 0.22, 0.24), TEA_LEAF_2);
+  // jeunes pousses claires
+  const buds: [number, number, number][] = [
+    [0.2, 0.9, 0.18],
+    [-0.22, 0.84, -0.16],
+    [0.02, 1.02, -0.12],
+  ];
+  for (const [bx, by, bz] of buds) {
+    b.add(new THREE.ConeGeometry(0.07, 0.22, 6), xform(bx, by, bz, 0, 0.6, 0.15), TEA_BUD, { toneShift: 0.18 });
+  }
+  group.add(b.build({ paperAmount: 0.66, groundNoise: 0, lineStrength: 1, rim: 1, outlineThickness: 0.03 }));
+  return {
+    group,
+    setAvailable(available: boolean) {
+      group.visible = available;
+    },
+  };
+}
+
+// --- Carillon de la colline (quete q6) --------------------------------------------------
+
+export interface ChimeRig {
+  group: THREE.Group;
+  setRung(rung: boolean): void;
+  glow: THREE.Sprite;
+}
+
+export function buildChime(x: number, z: number): ChimeRig {
+  const group = new THREE.Group();
+  group.position.set(x, 0, z);
+  group.name = "wind-chime";
+
+  const frame = new EngravingBatch();
+  for (const sx of [-1, 1]) {
+    frame.add(new THREE.CylinderGeometry(0.07, 0.09, 2.05, 7), xform(sx * 0.5, 1.025, 0), CHIME_FRAME);
+    frame.add(new THREE.SphereGeometry(0.09, 8, 6), xform(sx * 0.5, 2.08, 0), WOOD_DARK);
+  }
+  // auvent et poutre de suspension
+  frame.add(new THREE.BoxGeometry(1.5, 0.1, 0.36), xform(0, 2.2, 0, 0.08, 0, 0), WOOD_DARK);
+  frame.add(new THREE.BoxGeometry(0.94, 0.07, 0.1), xform(0, 1.86, 0), CHIME_FRAME);
+  group.add(frame.build({ paperAmount: 0.66, groundNoise: 0, lineStrength: 1, rim: 1, outlineThickness: 0.03 }));
+
+  // tubes bronze (matiere lumiere : ils s'illuminent quand ils chantent)
+  const tubes = new EngravingBatch();
+  const defs: [number, number, string][] = [
+    [-0.3, 0.78, CHIME_TUBE],
+    [0, 0.9, CHIME_TUBE_ALT],
+    [0.3, 0.7, CHIME_TUBE],
+  ];
+  for (const [tx, len, tint] of defs) {
+    const top = 1.72;
+    tubes.add(new THREE.CylinderGeometry(0.06, 0.06, len, 8), xform(tx, top - len / 2, 0), tint, { toneShift: 0.1 });
+    tubes.add(new THREE.CylinderGeometry(0.012, 0.012, 0.16, 5), xform(tx, top + 0.07, 0), CHIME_FRAME);
+    tubes.add(new THREE.SphereGeometry(0.075, 8, 6), xform(tx, top - len - 0.04, 0), CHIME_TUBE_ALT);
+  }
+  const tubeGroup = tubes.build({ paperAmount: 0.38, groundNoise: 0, lineStrength: 0.8, rim: 0.4, outlineThickness: 0.028 });
+  group.add(tubeGroup);
+  const tubeMesh = surfaceMesh(tubeGroup);
+
+  const glow = createGlowSprite(1.9);
+  glow.position.set(0, 1.4, 0);
+  glow.visible = false;
+  group.add(glow);
+
+  const setRung = (rung: boolean) => {
+    const u = tubeMesh.material as THREE.ShaderMaterial;
+    u.uniforms.uEmissive.value = rung ? 0.75 : 0;
+    u.uniforms.uTone.value = rung ? 0.4 : -0.05;
+    u.uniforms.uShade.value = rung ? 0.2 : 1;
+    glow.visible = rung;
+  };
+  setRung(false);
+  return { group, setRung, glow };
+}
+
+// --- Fleur de lune des sources (quete q7) -----------------------------------------------
+
+export interface MoonFlowerRig {
+  group: THREE.Group;
+  setBloomed(bloomed: boolean): void;
+  glow: THREE.Sprite;
+}
+
+export function buildMoonFlower(x: number, z: number): MoonFlowerRig {
+  const group = new THREE.Group();
+  group.position.set(x, 0, z);
+  group.name = "moon-flower";
+
+  // tige et feuilles (toujours visibles)
+  const base = new EngravingBatch();
+  base.add(new THREE.CylinderGeometry(0.03, 0.04, 0.42, 6), xform(0, 0.21, 0), HERB_STEM);
+  const leaf = new THREE.SphereGeometry(1, 8, 6);
+  base.add(leaf, xform(0.15, 0.2, 0.02, 0, 0, 0.5, 0.16, 0.05, 0.07), HERB_LEAF);
+  base.add(leaf, xform(-0.15, 0.24, 0.02, 0, 0, -0.55, 0.16, 0.05, 0.07), HERB_LEAF_LIGHT);
+  base.add(leaf, xform(0.02, 0.26, -0.14, 0.4, 0, 0.2, 0.14, 0.045, 0.06), HERB_LEAF);
+  group.add(base.build({ paperAmount: 0.64, groundNoise: 0, lineStrength: 1, rim: 1, outlineThickness: 0.026 }));
+
+  // bouton ferme
+  const budBatch = new EngravingBatch();
+  budBatch.add(new THREE.SphereGeometry(0.12, 10, 8), xform(0, 0.5, 0, 0, 0, 0, 0.75, 1.15, 0.75), MOON_PETAL_DEEP, { toneShift: 0.08 });
+  budBatch.add(new THREE.ConeGeometry(0.075, 0.14, 6), xform(0, 0.65, 0), TEA_LEAF_2);
+  const bud = budBatch.build({ paperAmount: 0.62, groundNoise: 0, lineStrength: 1, rim: 1, outlineThickness: 0.026 });
+  group.add(bud);
+
+  // fleur eclosion (cachee avant la Lueur)
+  const openBatch = new EngravingBatch();
+  const petal = new THREE.SphereGeometry(1, 8, 6);
+  for (let i = 0; i < 6; i += 1) {
+    const a = (i / 6) * Math.PI * 2;
+    const tint = i % 2 === 0 ? MOON_PETAL : MOON_PETAL_DEEP;
+    openBatch.add(petal, xform(Math.cos(a) * 0.17, 0.55, Math.sin(a) * 0.17, 0, -a, 0.22, 0.19, 0.055, 0.1), tint, { toneShift: 0.12 });
+  }
+  openBatch.add(new THREE.SphereGeometry(0.075, 10, 8), xform(0, 0.575, 0), MOON_CORE, { toneShift: 0.25 });
+  const openGroup = openBatch.build({ paperAmount: 0.55, groundNoise: 0, lineStrength: 1, rim: 0.8, outlineThickness: 0.024, emissive: 0.35 });
+  openGroup.visible = false;
+  group.add(openGroup);
+
+  const glow = createGlowSprite(1.25);
+  glow.position.set(0, 0.58, 0);
+  glow.visible = false;
+  group.add(glow);
+
+  return {
+    group,
+    glow,
+    setBloomed(bloomed: boolean) {
+      bud.visible = !bloomed;
+      openGroup.visible = bloomed;
+      glow.visible = bloomed;
+    },
+  };
+}
+
+// --- Nappe de brume (quete q8) ----------------------------------------------------------
+
+export interface MistRig {
+  group: THREE.Group;
+  setCleared(cleared: boolean): void;
+}
+
+export function buildMist(x: number, z: number): MistRig {
+  const group = new THREE.Group();
+  group.position.set(x, 0, z);
+  group.name = "mist-veil";
+  const geo = new THREE.SphereGeometry(1, 12, 8);
+  const matLight = new THREE.MeshBasicMaterial({ color: MIST_VEIL, transparent: true, opacity: 0.42, depthWrite: false });
+  const matDeep = new THREE.MeshBasicMaterial({ color: MIST_VEIL_DEEP, transparent: true, opacity: 0.34, depthWrite: false });
+  const puffs: [number, number, number, number, number, number, boolean][] = [
+    [0, 0.75, 0, 0.95, 0.55, 0.8, false],
+    [-0.75, 0.6, 0.25, 0.7, 0.45, 0.65, true],
+    [0.7, 0.65, -0.2, 0.72, 0.48, 0.62, true],
+    [0.1, 1.15, 0.1, 0.6, 0.38, 0.58, false],
+    [-0.35, 0.5, -0.45, 0.58, 0.36, 0.52, true],
+  ];
+  for (const [px, py, pz, sx, sy, sz, deep] of puffs) {
+    const mesh = new THREE.Mesh(geo, deep ? matDeep : matLight);
+    mesh.position.set(px, py, pz);
+    mesh.scale.set(sx, sy, sz);
+    mesh.renderOrder = 4;
+    group.add(mesh);
+  }
+  return {
+    group,
+    setCleared(cleared: boolean) {
+      group.visible = !cleared;
     },
   };
 }

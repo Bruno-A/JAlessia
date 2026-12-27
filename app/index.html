@@ -67,11 +67,23 @@
             <span class="btn-action-label">Familier</span>
             <span id="familiar-cd" class="btn-action-cd"></span>
           </button>
-          <button id="btn-spell" class="btn-action btn-spell" type="button" aria-label="Feu-follet (F)">
-            <span class="btn-action-glyph" aria-hidden="true">✹</span>
-            <span class="btn-action-label">Feu-follet</span>
-            <span id="spell-cd" class="btn-action-cd"></span>
-          </button>
+          <div id="hud-spells" class="hud-spells" role="group" aria-label="Sorts du sorcier">
+            <button id="btn-spell-feu" class="btn-action btn-spell" type="button" aria-label="Feu-follet (F)">
+              <span class="btn-action-glyph" aria-hidden="true">✹</span>
+              <span class="btn-action-label">Feu-follet</span>
+              <span id="spell-cd-feu" class="btn-action-cd"></span>
+            </button>
+            <button id="btn-spell-souffle" class="btn-action btn-spell-souffle" type="button" aria-label="Souffle (G)">
+              <span class="btn-action-glyph" aria-hidden="true">≋</span>
+              <span class="btn-action-label">Souffle</span>
+              <span id="spell-cd-souffle" class="btn-action-cd"></span>
+            </button>
+            <button id="btn-spell-lueur" class="btn-action btn-spell-lueur" type="button" aria-label="Lueur (H)">
+              <span class="btn-action-glyph" aria-hidden="true">✧</span>
+              <span class="btn-action-label">Lueur</span>
+              <span id="spell-cd-lueur" class="btn-action-cd"></span>
+            </button>
+          </div>
         </div>
 
         <div id="hud-hint" class="hud-hint">Touchez le sol pour vous déplacer</div>

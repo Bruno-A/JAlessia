@@ -16,6 +16,7 @@ export type DialogAction =
   | { type: "open_shop" }
   | { type: "open_animalerie" }
   | { type: "reveal"; zone: RevealZoneId }
+  | { type: "forge_bell" }
   | { type: "close" };
 
 export interface DialogOption {
@@ -118,7 +119,7 @@ export function buildDialog(npcId: string, state: GameState): DialogNode {
               primary: true,
               action: { type: "turnin", quest: "q4" },
               next: node(
-                "Le village est en paix, et ton nom sera gravé sur le parchemin. Reviens quand tu veux, l'aventure continue !",
+                "Le sanctuaire est éveillé, et d'autres horizons s'ouvrent : le verger à l'ouest, le bocage à l'est, la colline aux carillons et les sources du Grand Renard. Nos amis Yuzu, Tetsu, Nao, Aki et Haru sauront te guider !",
                 [closeOption("Avec joie")],
               ),
             },
@@ -131,7 +132,10 @@ export function buildDialog(npcId: string, state: GameState): DialogNode {
           [closeOption()],
         );
       }
-      return say("Le village est en paix grâce à toi, jeune kitsune. Reviens quand tu veux !", [closeOption()]);
+      return say(
+        "Le village est en paix grâce à toi, jeune kitsune. Explore le verger à l'ouest, le bocage à l'est, la colline aux carillons et les sources : nos amis ont encore besoin de toi !",
+        [closeOption()],
+      );
     }
 
     case "hana": {
@@ -229,6 +233,38 @@ export function buildDialog(npcId: string, state: GameState): DialogNode {
           ],
         );
       }
+      // q3 terminee : le hibou-lanterne (nouvelle quete q9) puis l'animalerie
+      const q9 = state.quests.q9;
+      if (q9 === "available") {
+        return node(
+          "Ton familier est superbe ! Dis, un hibou-lanterne s'est posé sur une souche, près du sanctuaire, de l'autre côté du pont. Il est timide : offre-lui deux baies de renard pour l'apprivoiser. Tu veux essayer ?",
+          [
+            { label: "J'accepte : « Le hibou-lanterne »", primary: true, action: { type: "accept", quest: "q9" } },
+            { label: "Plus tard" },
+            animalerie(),
+          ],
+        );
+      }
+      if (q9 === "active") {
+        return node(
+          "Le hibou-lanterne t'attend sur sa souche, près du sanctuaire. Offre-lui deux baies de renard : il finira par te suivre et volera à tes côtés.",
+          [animalerie(), closeOption("Compris")],
+        );
+      }
+      if (q9 === "ready") {
+        return node(
+          "Il te suit déjà ? Magnifique ! Le hibou-lanterne est un compagnon fidèle.",
+          [
+            {
+              label: "Terminer : « Le hibou-lanterne »",
+              primary: true,
+              action: { type: "turnin", quest: "q9" },
+              next: node("Merci de veiller sur lui ! Prends ces kobans et quelques baies. Si tu veux changer son pelage, l'animalerie est ouverte.", [closeOption("Avec joie")]),
+            },
+            animalerie(),
+          ],
+        );
+      }
       return node("Ton familier est superbe ! Ici, tu peux changer son pelage, échanger un actif contre un inactif, ou vendre un inactif.", [
         animalerie(true),
         closeOption("Au revoir"),
@@ -240,15 +276,259 @@ export function buildDialog(npcId: string, state: GameState): DialogNode {
       if (state.quests.q1 === "active") {
         text = "J'ai vu une lanterne éteinte près de la maison de Hana, à l'ouest de la place !";
       } else if (state.quests.q1 === "done") {
-        text = "Ouah, tu as rallumé toutes les lanternes ! Tu es un vrai sorcier kitsune.";
+        text = "Ouah, tu as rallumé toutes les lanternes ! Tu es un vrai sorcier kitsune. Tu as vu la colline aux carillons, à l'est du bois ?";
       }
       return node(text, [closeOption("À plus tard")]);
     }
 
     case "ren": {
       return node(
-        "La rivière est basse aujourd'hui… Le pont mène au Bois du Grand Renard et au sanctuaire. Ne traverse jamais à la nage : l'eau est bien trop froide, même pour un kitsune.",
+        "La rivière est basse aujourd'hui… Le pont mène au Bois du Grand Renard et au sanctuaire. Tout au fond du bois, entre deux rochers, le sentier descend vers les sources. Et à l'est du village, passe voir Tetsu à la forge !",
         [closeOption("Merci du conseil")],
+      );
+    }
+
+    // --- Salon de thé du verger (ouest) : Yuzu ---
+    case "yuzu": {
+      const q5 = state.quests.q5;
+      if (q5 === "available") {
+        return node(
+          "Bienvenue au salon de thé du verger ! Pour préparer ma spécialité, il me faut quatre jeunes feuilles de thé. Elles poussent sur les théiers tout autour du salon et près de la serre. Tu veux bien m'en cueillir quatre ?",
+          [
+            { label: "J'accepte : « Le thé des vergers »", primary: true, action: { type: "accept", quest: "q5" } },
+            closeOption("Plus tard"),
+          ],
+        );
+      }
+      if (q5 === "active") {
+        return node(
+          "Les théiers sont dans le verger, autour du salon et près de la serre de Kenji. Approche-toi d'un théier et cueille ses jeunes feuilles : elles sont toutes tendres.",
+          [closeOption("Je m'y mets")],
+        );
+      }
+      if (q5 === "ready") {
+        return node("Quatre feuilles bien tendres ! Le thé va embaumer tout le verger.", [
+          {
+            label: "Terminer : « Le thé des vergers »",
+            primary: true,
+            action: { type: "turnin", quest: "q5" },
+            next: node("Merci ! Prends ces kobans et une baie de renard pour tes amis les familiers.", [closeOption("De rien")]),
+          },
+        ]);
+      }
+      return node(
+        "Le thé du verger est prêt ! Reviens le goûter quand tu veux. Si tu croises Kenji près de la serre, il connaît tous les sentiers du verger.",
+        [closeOption("À bientôt")],
+      );
+    }
+
+    // --- Jardiniers des vergers (ouest) : Kenji ---
+    case "kenji": {
+      const q5 = state.quests.q5;
+      const sourcesConnu = Boolean(state.flags.reveal_sources);
+      const revealSources: DialogOption = {
+        label: "Le sentier des sources ?",
+        action: sourcesConnu ? undefined : { type: "reveal", zone: "sources" },
+        next: node(
+          sourcesConnu
+            ? "Les sources du Grand Renard sont au fond du bois, après le carrefour. Tu les as déjà sur ta vue."
+            : "Au fond du bois, après le carrefour, un sentier passe entre deux grands rochers : c'est le chemin des sources du Grand Renard. Je t'ai marqué l'endroit sur ta vue.",
+          [closeOption("Merci Kenji")],
+        ),
+      };
+      const text =
+        q5 === "active"
+          ? "Les théiers du salon de Yuzu ? Ils aiment l'eau claire et la lumière douce. Les feuilles les plus tendres sont autour du salon et près de la serre."
+          : q5 === "done"
+            ? "Le verger est généreux cette année ! Les théiers repoussent vite, Yuzu ne manquera jamais de feuilles."
+            : "Le verger est calme aujourd'hui. Yuzu, au salon de thé, cherche des mains agiles pour ses jeunes feuilles.";
+      return node(text, [revealSources, closeOption("Au revoir")]);
+    }
+
+    // --- Éclaireuse du bocage (est) : Nao ---
+    case "nao": {
+      const q8 = state.quests.q8;
+      const sourcesConnu = Boolean(state.flags.reveal_sources);
+      const collineConnu = Boolean(state.flags.reveal_colline);
+      const revealSources: DialogOption = {
+        label: "Où sont les sources ?",
+        action: sourcesConnu ? undefined : { type: "reveal", zone: "sources" },
+        next: node(
+          sourcesConnu
+            ? "Les sources du Grand Renard sont au fond du bois, tout droit après le carrefour. Tu les as déjà sur ta vue."
+            : "Les sources du Grand Renard se cachent au fond du bois, tout droit après le carrefour, entre deux grands rochers. Je t'ai marqué l'endroit sur ta vue.",
+          [closeOption("Merci Nao")],
+        ),
+      };
+      const revealColline: DialogOption = {
+        label: "Et la colline aux carillons ?",
+        action: collineConnu ? undefined : { type: "reveal", zone: "colline" },
+        next: node(
+          collineConnu
+            ? "La colline aux carillons est au bout du sentier du bosquet de bambous, à l'est du bois. Tu l'as déjà sur ta vue."
+            : "Au carrefour du bois, prends le sentier du bosquet de bambous vers l'est : il grimpe jusqu'à la colline aux carillons. Je t'ai marqué l'endroit sur ta vue.",
+          [closeOption("Merci Nao")],
+        ),
+      };
+      if (q8 === "available") {
+        return node(
+          "Je suis Nao, l'éclaireuse du village. Deux endroits restent cachés dans la brume : les sources du Grand Renard, au fond du bois, et la colline aux carillons, à l'est du bois. Je peux les marquer sur ta vue. Et si tu croises une nappe de brume, souffle dessus avec le Souffle (touche G) ! Tu veux m'aider à éclaircir les chemins ?",
+          [
+            { label: "J'accepte : « Le grand brouillard »", primary: true, action: { type: "accept", quest: "q8" } },
+            revealSources,
+            revealColline,
+            closeOption("Plus tard"),
+          ],
+        );
+      }
+      if (q8 === "active") {
+        return node(
+          "Les nappes de brume flottent sur les chemins : une à l'entrée des sources, une sur le sentier de la colline, une autre près de l'étang des sources. Approche-toi et lance le Souffle (touche G ou bouton Souffle).",
+          [revealSources, revealColline, closeOption("J'y vais")],
+        );
+      }
+      if (q8 === "ready") {
+        return node("La brume s'est levée ! On y voit clair jusqu'aux sources maintenant.", [
+          {
+            label: "Terminer : « Le grand brouillard »",
+            primary: true,
+            action: { type: "turnin", quest: "q8" },
+            next: node("Merci ! Grâce à toi, les chemins sont sûrs. Prends ces kobans.", [closeOption("Avec plaisir")]),
+          },
+        ]);
+      }
+      return node(
+        q8 === "done"
+          ? "Les chemins sont clairs comme au premier matin ! Les sources et la colline n'ont plus de secrets pour toi."
+          : "Je suis Nao, l'éclaireuse. Le bocage de l'est est calme, et la colline aux carillons n'attend que de bons marcheurs.",
+        [revealSources, revealColline, closeOption("À bientôt")],
+      );
+    }
+
+    // --- Forgeron du bocage (est) : Tetsu ---
+    case "tetsu": {
+      const collineConnu = Boolean(state.flags.reveal_colline);
+      const forgeOption: DialogOption | null = state.bellOwned
+        ? null
+        : {
+            label: "Forger un collier à grelot (2 baies)",
+            primary: true,
+            action: { type: "forge_bell" },
+          };
+      const revealColline: DialogOption = {
+        label: "La colline aux carillons ?",
+        action: collineConnu ? undefined : { type: "reveal", zone: "colline" },
+        next: node(
+          collineConnu
+            ? "La colline aux carillons est au bout du sentier du bosquet de bambous, à l'est du bois. Tu l'as déjà sur ta vue."
+            : "La colline aux carillons ? Prends le sentier du bosquet de bambous, au carrefour du bois. Je t'ai marqué l'endroit sur ta vue.",
+          [closeOption("Merci Tetsu")],
+        ),
+      };
+      const text = state.bellOwned
+        ? "Ton familier porte déjà un collier à grelot : il carillonne quand il court ! La forge est prête pour d'autres commandes."
+        : "Bienvenue à la forge ! Je fabrique des grelots pour les familiers. Avec deux baies de renard, je peux te forger un collier à grelot : le pouvoir de ton familier se rechargera plus vite.";
+      const options: DialogOption[] = [];
+      if (forgeOption) options.push(forgeOption);
+      options.push(revealColline, closeOption("Au revoir"));
+      return node(text, options);
+    }
+
+    // --- Sources du Grand Renard (fond du bois) : Aki ---
+    case "aki": {
+      const q7 = state.quests.q7;
+      const q10 = state.quests.q10;
+      if (q7 === "available") {
+        return node(
+          "Je suis Aki, la gardienne des sources. Depuis la grande tempête, les fleurs de lune restent fermées. La Lueur (touche H ou bouton Lueur) peut les faire éclore. Tu veux essayer ?",
+          [
+            { label: "J'accepte : « Les fleurs de lune »", primary: true, action: { type: "accept", quest: "q7" } },
+            closeOption("Plus tard"),
+          ],
+        );
+      }
+      if (q7 === "active") {
+        return node(
+          "Les fleurs de lune poussent près de l'étang et sous les grands arbres, autour des sources. Approche-toi de l'une d'elles et lance la Lueur (touche H ou bouton Lueur).",
+          [closeOption("Je m'y mets")],
+        );
+      }
+      if (q7 === "ready") {
+        return node("Les fleurs de lune brillent comme des petites lunes ! Les sources retrouvent leur magie.", [
+          {
+            label: "Terminer : « Les fleurs de lune »",
+            primary: true,
+            action: { type: "turnin", quest: "q7" },
+            next: node("Merci, jeune kitsune. Prends ces kobans et deux herbes-lune pour Hana.", [closeOption("Avec plaisir")]),
+          },
+        ]);
+      }
+      if (q10 === "available") {
+        return node(
+          "Maintenant que les fleurs brillent, il reste les trois lanternes des sources, éteintes elles aussi. Le Feu-follet (touche F ou bouton Feu-follet) peut les rallumer. Tu t'en occupes ?",
+          [
+            { label: "J'accepte : « Les lanternes des sources »", primary: true, action: { type: "accept", quest: "q10" } },
+            closeOption("Plus tard"),
+          ],
+        );
+      }
+      if (q10 === "active") {
+        return node(
+          "Les lanternes des sources bordent le sentier autour de l'étang. Approche-toi de l'une d'elles et lance ton Feu-follet (touche F ou bouton Feu-follet).",
+          [closeOption("J'y vais")],
+        );
+      }
+      if (q10 === "ready") {
+        return node("Les sources chantent de nouveau ! Le Grand Renard veille sur nous.", [
+          {
+            label: "Terminer : « Les lanternes des sources »",
+            primary: true,
+            action: { type: "turnin", quest: "q10" },
+            next: node("Tu as ramené la lumière aux sources. Reçois ces kobans, tu les as bien mérités.", [closeOption("Merci Aki")]),
+          },
+        ]);
+      }
+      return node(
+        q7 === "done" && q10 === "done"
+          ? "Les sources étincellent grâce à toi. Reste écouter leur chant quand tu veux, jeune kitsune."
+          : "Les sources du Grand Renard apaisent ceux qui s'y arrêtent. Reviens quand tu veux.",
+        [closeOption("À bientôt")],
+      );
+    }
+
+    // --- Colline aux carillons (est du bois) : Haru ---
+    case "haru": {
+      const q6 = state.quests.q6;
+      if (q6 === "available") {
+        return node(
+          "Je m'occupe des carillons de la colline. Le vent ne les fait plus chanter : il faut le Souffle d'un kitsune (touche G ou bouton Souffle). Tu veux faire chanter les trois carillons ?",
+          [
+            { label: "J'accepte : « Le chant des carillons »", primary: true, action: { type: "accept", quest: "q6" } },
+            closeOption("Plus tard"),
+          ],
+        );
+      }
+      if (q6 === "active") {
+        return node(
+          "Les carillons sont plantés sur la colline : près du sentier, au milieu de la pente et vers le sommet. Approche-toi et lance le Souffle (touche G ou bouton Souffle).",
+          [closeOption("Je m'y mets")],
+        );
+      }
+      if (q6 === "ready") {
+        return node("On les entend jusqu'à la vallée ! Tu as fait chanter la colline.", [
+          {
+            label: "Terminer : « Le chant des carillons »",
+            primary: true,
+            action: { type: "turnin", quest: "q6" },
+            next: node("Merci ! Prends ces kobans. Si tu passes au verger, demande à Yuzu son thé : il est fameux.", [closeOption("Avec plaisir")]),
+          },
+        ]);
+      }
+      return node(
+        q6 === "done"
+          ? "Les carillons chantent à chaque souffle de vent. C'est la plus belle musique de la colline !"
+          : "La colline aux carillons est un bel endroit pour observer le bois. Les carillons attendent leur premier souffle.",
+        [closeOption("À bientôt")],
       );
     }
 

@@ -122,6 +122,24 @@ export const BUSH_TRUNK = "#c9a98f";
 export const BERRY = "#f58f8f";
 export const ITEM_BAIE = "#f58f8f";
 export const ITEM_HERBE = "#9fd6ae";
+export const ITEM_THE = "#8ecfa4";
+
+// --- Nouveaux territoires (Vergers, Sources, Colline aux carillons) ---------------------
+export const TEA_STEM = "#b99b86";
+export const TEA_LEAF_1 = "#a8dda9";
+export const TEA_LEAF_2 = "#c1eab8";
+export const TEA_LEAF_3 = "#8fd09a";
+export const TEA_BUD = "#fff3c4";
+export const CHIME_FRAME = "#b8937c";
+export const CHIME_TUBE = "#f2d79a";
+export const CHIME_TUBE_ALT = "#e8c47e";
+export const CHIME_GLOW = "#ffe6a3";
+export const MOON_PETAL = "#e6ecff";
+export const MOON_PETAL_DEEP = "#c9d4ff";
+export const MOON_CORE = "#fff2b8";
+export const MIST_VEIL = "#f1efff";
+export const MIST_VEIL_DEEP = "#dcd8f6";
+export const POND_RIM = "#c9c2e3";
 export const FLOWER_ROSE = "#ff9fb0";
 export const FLOWER_GOLD = "#ffe07a";
 export const FLOWER_PINK = "#f7c4e6";
