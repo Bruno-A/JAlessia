@@ -953,6 +953,92 @@ le glissement par axe ; la reproduction sur la machine de Bruno n'a pas été re
 navigateur (le signalement a été reproduit en headless sous les mêmes conditions d'images
 lentes).
 
+### Personnage joueur : visage de renard kawaii, chapeaux posés, bâton dégagé (2026-12-27, demande de Bruno)
+
+Retour de Bruno sur l'écran de création (capture jointe : kasa, œil rose, bâton) : le
+personnage joueur n'est pas soigné au niveau du reste. Points relevés sur la capture et
+reproduits sur le build de départ (`e32b096`, captures 217 et 218) : le kasa flotte
+au-dessus de la tête, le bâton longe le bord du chapeau, le visage est un museau rond
+d'ourson, les traits ne sont pas kawaii, et la couleur choisie pour les yeux déborde du
+cerne (croissants colorés visibles hors de l'œil).
+
+Cause :
+
+- l'avatar du joueur utilisait la même géométrie de tête que les PNJ (`buildKitsuneRig`
+  sans variante) : crâne lisse, gros museau clair en sphère, petits yeux dont l'iris coloré
+  portait sa propre enveloppe de contour ; les couvre-chefs étaient posés au-dessus du
+  crâne sans rayon calculé (d'où le flottement) et le bâton était tenu le long du corps
+  par un bras au repos (d'où la collision avec le bord du kasa) ;
+- aucun réglage ne distinguait le joueur (création, portrait du Sac, plateau) des PNJ et
+  des familiers, qui partagent `kitsune.ts`.
+
+Correction (`app/src/render/characters/kitsune.ts`, plus une ligne dans `app/src/game.ts`) :
+
+- variante `hero` ajoutée à `KitsuneLook` (`hero?: boolean`) ; seul `buildPlayerRig` dans
+  `game.ts` la passe à `true` : création, portrait du Sac et personnage du plateau
+  utilisent le modèle soigné ; les PNJ et le renardeau gardent exactement le code
+  historique, conservé dans chaque branche `else` ;
+- visage de renard kawaii : crâne ovale, chanfrein et pointe de museau, bas du museau clair
+  fondu sans contour, truffe menue à l'encre avec reflet, bouche en « w » (deux arcs fins),
+  touffes de joues en cônes (deux par côté) pour la silhouette renard, pommettes rosées
+  posées sur la normale du crâne ;
+- yeux : cerne d'encre derrière l'iris, iris de la couleur choisie, pupille à l'encre, deux
+  reflets clairs ; toutes les pièces sont dans le lot principal avec `outline: false`
+  (aucune enveloppe de contour autour d'une pièce colorée) : la couleur reste strictement
+  à l'intérieur du cerne, quelles que soient la teinte et sa clarté ;
+- oreilles redessinées (plus fines, aplaties, intérieur visible) pour les quatre variantes ;
+  les oreilles rondes sont posées sur les tempes pour rester visibles sous les bords larges ;
+- couvre-chefs ajustés au crâne : bandeau (tore + nœud + pans), kasa (cône + bouton) incliné
+  de 0,2 rad vers l'arrière pour dégager le regard à la caméra isométrique, chapeau pointu
+  (bord + cône + ruban + pompon), casque (calotte, bord doré, joyau, protège-joues
+  arrondis), couronne (tore + 7 fleurs + fleur centrale) ;
+- bâton : la main droite se referme sur le fût (bras orienté vers la prise, doigts en
+  anneau), le bâton est tenu à l'écart du corps (incliné vers l'extérieur, sommet ramené
+  sous le bord des chapeaux) et sa flamme passe dans les tons abricot pour se distinguer du
+  jaune paille du kasa ;
+- aucun changement au schéma de sauvegarde (aucun champ ajouté), aux PNJ, aux familiers, au
+  déplacement, à la caméra, à l'inventaire ni au nombre de lots de rendu.
+
+Vérifications réelles (Chrome headless, harnais CDP `char-shots.mjs`, `char-extra.mjs`,
+`char-game.mjs` ; clics réels sur les contrôles de création ; build de production servi par
+`vite preview` ; profils neufs) :
+
+- 6 couvre-chefs × face / côté / dos, rotations du bâton à ±30° et ±60° avec kasa, pointu,
+  casque, couronne, kasa × 4 oreilles × face / côté / dos, 4 autres chapeaux × 3 oreilles,
+  et 12 teintes d'yeux : 72 captures bureau 1280×720 et 72 tablette 820×1180 (tactile CDP),
+  0 erreur console ; silhouettes (svelte, standard, rond, grand) et tenues (haori, cape,
+  armure, tunique) revérifiées avec kasa + bâton : assemblage inchangé ;
+- chapeaux : plus de flottement ; le kasa est incliné en arrière et laisse voir le regard,
+  les oreilles traversent le bord, le pointu et le casque sont posés sur le crâne, la
+  couronne entoure le crâne, le bandeau passe au-dessus des yeux ;
+- bâton : séparé du kasa et du chapeau pointu de face, à ±30° et ±60°, de dos ; la main
+  tient le fût, la flamme abricot reste distincte du jaune paille du kasa ;
+- yeux : teintes relevées par le champ hexadécimal de l'écran : encre `#241a12`, ambre
+  `#d99a3d`, émeraude `#3fa37a`, azur `#4a86d8`, rose `#EE637F`, blanc `#FFFFFF`, noir
+  `#000000`, magenta `#FF00FF`, jaune `#FFEC19`, cyan `#00EAFF`, vert foncé `#066B16`,
+  gris clair `#D1D1D1` ; sur les captures, toutes les teintes restent à l'intérieur du
+  cerne d'encre (plus de croissants colorés à l'extérieur de l'œil) ;
+- rendu : repos de l'aperçu sans boucle (`previewRenders` 185 → 185 en 2,5 s) ; géométrie de
+  l'aperçu kasa + bâton : 5 maillots (ombre 28 triangles, corps 23 616 sommets / 7 872
+  triangles, contour du corps 1 926 / 3 764, queue 3 024 / 1 008, contour de la queue
+  512 / 1 008), soit les mêmes lots de rendu qu'avant ;
+- parcours réel (souris bureau, tactile CDP tablette) : création avec kasa + œil rose +
+  bâton (œil réglé par la roue des couleurs, `#EE637F`), démarrage, plateau (le personnage
+  avance vers la caméra pour être vu de face : kasa, œil rose et bâton visibles), zoom, Sac :
+  le portrait utilise le même modèle soigné ; `bagPortraitRenders()` passe de 0 à 1 à
+  l'ouverture puis reste à 1 après 1,6 s (aucun rendu au repos), canvas 198×298 (bureau) /
+  178×268 (tablette) ;
+- ancienne sauvegarde (format `version: 1`, sans œil, chapeau, tenue, silhouette, queue ni
+  oreilles) : bouton « Reprendre » visible, chargement en jeu, plateau et Sac corrects ; les
+  champs manquants reprennent leurs valeurs par défaut (bandeau, robe, aucun accessoire,
+  oreilles droites, œil encre) ;
+- `tsc --noEmit` et `npm run build` passent.
+
+Non vérifié : tablette physique (tactile simulé) ; téléphone 390×844 non recapturé pour
+cette passe ; au profil latéral exact (90°), le bâton passe derrière le corps (masqué) et
+seule la pointe de la flamme dépasse à côté du museau, tandis qu'au profil opposé il est
+devant le corps, détaché du kasa ; les captures livrées utilisent 0°, ±30° et ±60°.
+
 ### Non vérifié / limites connus
 
 - Pas de test sur tablette physique : le tactile est simulé (événements pointeur tactiles).
@@ -1083,4 +1169,33 @@ lentes).
 | `214-arrivee-destination-1280x720.png` | Arrivée stabilisée sur la destination (bureau 1280×720), personnage immobile |
 | `215-arrivee-destination-820x1180.png` | Arrivée stabilisée sur la destination (tablette 820×1180) |
 | `216-arret-obstacle-1280x720.png` | Arrêt devant un obstacle : destination abandonnée, personnage immobile (plus de marche sur place) |
+| `217-avant-heros-kasa-baton-1280x720.png` | Avant : kasa flottant, bâton le long du chapeau, museau d'ourson, œil rose débordant |
+| `218-avant-heros-yeux-magenta-1280x720.png` | Avant : œil magenta dont la couleur déborde du cerne, bandeau en retrait |
+| `219-creation-heros-visage-renard-1280x720.png` | Après : visage de renard kawaii (museau, truffe, bouche « w », pommettes rosées, touffes de joues) |
+| `220-creation-heros-bandeau-1280x720.png` | Bandeau posé au-dessus des yeux (nœud et pans derrière la tête) |
+| `221-creation-heros-kasa-1280x720.png` | Kasa posé sur la tête, incliné en arrière, oreilles qui traversent le bord |
+| `222-creation-heros-pointu-1280x720.png` | Chapeau pointu posé sur le crâne (bord, ruban, pompon) |
+| `223-creation-heros-casque-1280x720.png` | Casque posé (calotte, bord doré, joyau, protège-joues arrondis) |
+| `224-creation-heros-couronne-1280x720.png` | Couronne autour du crâne (tore doré, fleurs) |
+| `225-creation-heros-kasa-oreilles-tombantes-1280x720.png` | Kasa avec oreilles tombantes : oreilles visibles de part et d'autre |
+| `226-creation-heros-kasa-oreilles-rondes-1280x720.png` | Kasa avec oreilles rondes sur les tempes, visibles sous le bord |
+| `227-creation-heros-kasa-baton-yaw30-1280x720.png` | Kasa + bâton à +30° : bâton détaché du bord, flamme abricot distincte |
+| `228-creation-heros-pointu-baton-yaw30-1280x720.png` | Chapeau pointu + bâton à +30° : bâton détaché du chapeau |
+| `229-creation-heros-kasa-dos-1280x720.png` | Kasa vu de dos (bouton, oreilles, bâton à l'écart) |
+| `230-creation-heros-yeux-blanc-1280x720.png` | Yeux blancs : cerne d'encre contenant toute la couleur |
+| `231-creation-heros-yeux-noir-1280x720.png` | Yeux noirs : iris et pupille lisibles grâce aux deux reflets |
+| `232-creation-heros-yeux-magenta-1280x720.png` | Yeux magenta : couleur strictement à l'intérieur du cerne |
+| `233-creation-heros-yeux-jaune-1280x720.png` | Yeux jaunes : couleur strictement à l'intérieur du cerne |
+| `234-creation-heros-yeux-cyan-1280x720.png` | Yeux cyan : couleur strictement à l'intérieur du cerne |
+| `235-creation-heros-kasa-rose-baton-1280x720.png` | Écran de création complet : kasa + œil rose + bâton (souris, 1280×720) |
+| `236-sac-portrait-heros-1280x720.png` | Sac 1280×720 : portrait du personnage soigné (kasa, œil rose, bâton) |
+| `237-plateau-heros-vue-face-1280x720.png` | Plateau 1280×720 : personnage de face (avance vers la caméra), kasa, œil rose et bâton |
+| `238-plateau-heros-zoom-1280x720.png` | Plateau 1280×720, zoom : personnage, kasa et bâton en jeu |
+| `239-creation-heros-kasa-rose-baton-820x1180.png` | Création, tablette 820×1180 (tactile CDP) : kasa + œil rose + bâton |
+| `240-sac-portrait-heros-820x1180.png` | Sac 820×1180 : portrait du personnage soigné |
+| `241-plateau-heros-vue-face-820x1180.png` | Plateau 820×1180 : personnage de face |
+| `242-plateau-heros-zoom-820x1180.png` | Plateau 820×1180, zoom : personnage, kasa et bâton |
+| `243-ancienne-sauvegarde-creation-1280x720.png` | Ancienne sauvegarde chargée : création, bouton « Reprendre » visible, champs manquants complétés |
+| `244-ancienne-sauvegarde-plateau-1280x720.png` | Ancienne sauvegarde : personnage en jeu (bandeau, robe, aucun accessoire) |
+| `245-ancienne-sauvegarde-sac-1280x720.png` | Ancienne sauvegarde : portrait dans le Sac |
 | `prototype-iso.png` | Ancien prototype isométrique (avant MVP) |

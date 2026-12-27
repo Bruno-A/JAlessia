@@ -27,6 +27,12 @@ export interface KitsuneLook {
   ears?: EarsId;
   accessory?: AccessoryId;
   scale?: number;
+  /**
+   * Variante soignee du personnage joueur (creation, portrait du Sac, plateau) :
+   * visage de renard kawaii, yeux sans debordement, couvre-chefs ajustes au crane,
+   * baton ecarte du chapeau. Les PNJ gardent le modele historique (valeur absente).
+   */
+  hero?: boolean;
 }
 
 export interface CharacterRig {
@@ -175,6 +181,9 @@ function buildBodyBatch(look: KitsuneLook): EngravingBatch {
   const WA = bm.waist;
   const H = bm.height;
   const HD = bm.head;
+  const hero = look.hero === true;
+  // Sphere unitaire reutilisee pour les volumes doux de la variante soignee.
+  const unitSphere = new THREE.SphereGeometry(1, 14, 10);
 
   // Reperes : corps (B*) et tete (H*).
   const BY = (y: number) => y * H;
@@ -273,28 +282,160 @@ function buildBodyBatch(look: KitsuneLook): EngravingBatch {
   }
 
   // --- Tete ---
-  b.add(new THREE.SphereGeometry(0.34 * HD, 20, 14), xform(0, HY(0), 0, 0, 0, 0, 1, 0.93, 0.96), fur);
-  b.add(new THREE.SphereGeometry(0.155 * HD, 14, 10), xform(0, HY(-0.1), HZ(0.27), 0, 0, 0, 0.85, 0.62, 0.95), PALE);
-  b.add(new THREE.SphereGeometry(0.04 * HD, 8, 6), xform(0, HY(-0.075), HZ(0.405)), INK, { toneShift: -3 });
-  // Yeux : iris de la couleur choisie, pupille a l'encre et reflet clair.
-  for (const side of [-1, 1]) {
+  if (hero) {
+    // Visage de renard kawaii (joueur) : crane, museau et truffe de renard,
+    // grands yeux cernes d'un trait d'encre fin, joues rousses et pommettes rosees.
+    b.add(new THREE.SphereGeometry(0.34 * HD, 22, 16), xform(0, HY(0), 0, 0, 0, 0, 1, 0.93, 0.96), fur);
+
+    // Museau : chanfrein arrondi + pointe douce projetee vers l'avant.
+    b.add(unitSphere, xform(0, HY(-0.06), HZ(0.292), 0, 0, 0, 0.098 * HD, 0.068 * HD, 0.118 * HD), fur);
     b.add(
-      new THREE.SphereGeometry(0.062 * HD, 12, 10),
-      xform(HX(side * 0.13), HY(0.04), HZ(0.272), 0, 0, 0, 1, 1.18, 0.5),
-      eyeColor,
+      new THREE.ConeGeometry(0.104 * HD, 0.24 * HD, 14),
+      xform(0, HY(-0.086), HZ(0.345), Math.PI / 2, 0, 0),
+      fur,
     );
-    b.add(
-      new THREE.SphereGeometry(0.028 * HD, 8, 6),
-      xform(HX(side * 0.128), HY(0.038), HZ(0.305), 0, 0, 0, 1, 1.25, 0.45),
-      INK,
-      { toneShift: -3 },
-    );
-    b.add(new THREE.SphereGeometry(0.014 * HD, 6, 5), xform(HX(side * 0.108), HY(0.062), HZ(0.318)), PALE);
+    // Bas du museau et menton clairs, fondus sans contour dans le pelage.
+    b.add(unitSphere, xform(0, HY(-0.108), HZ(0.35), 0, 0, 0, 0.096 * HD, 0.07 * HD, 0.1 * HD), PALE, { outline: false });
+    // Truffe menue a l'encre, avec un reflet.
+    b.add(unitSphere, xform(0, HY(-0.056), HZ(0.458), 0, 0, 0, 0.041 * HD, 0.029 * HD, 0.029 * HD), INK, { toneShift: -0.18, outline: false });
+    b.add(unitSphere, xform(HX(-0.012), HY(-0.045), HZ(0.484), 0, 0, 0, 0.011 * HD, 0.01 * HD, 0.008 * HD), PALE, { toneShift: 0.35, outline: false });
+    // Petite bouche en « w » : deux arcs fins sous la truffe, bien detaches d'elle.
+    const mouthArc = new THREE.TorusGeometry(0.017 * HD, 0.005 * HD, 6, 12, Math.PI);
+    for (const side of [-1, 1]) {
+      b.add(mouthArc, xform(HX(side * 0.017), HY(-0.104), HZ(0.454), 0, 0, Math.PI), INK, { toneShift: -0.2, outline: false });
+    }
+    // Toupet de joues : la silhouette se lit renard plutot qu'ourson.
+    for (const side of [-1, 1]) {
+      b.add(
+        new THREE.ConeGeometry(0.09 * HD, 0.22 * HD, 10),
+        xform(HX(side * 0.3), HY(-0.108), HZ(0.015), 0, 0, side * -2.15, 1, 1, 0.72),
+        fur,
+      );
+      b.add(
+        new THREE.ConeGeometry(0.062 * HD, 0.15 * HD, 10),
+        xform(HX(side * 0.285), HY(-0.19), HZ(0.04), 0, 0, side * -2.5, 1, 1, 0.72),
+        fur,
+      );
+    }
+    // Pommettes rosees, posees sur la normale du crane.
+    for (const side of [-1, 1]) {
+      const nx = side * 0.662;
+      const ny = -0.28;
+      const nz = 0.695;
+      const blush = new THREE.Matrix4().makeTranslation(HX(side * 0.231), HY(-0.084), HZ(0.223));
+      blush.multiply(new THREE.Matrix4().makeRotationY(Math.atan2(nx, nz)));
+      blush.multiply(new THREE.Matrix4().makeRotationX(-Math.asin(ny)));
+      b.add(
+        unitSphere,
+        blush.clone().multiply(xform(0, 0, 0.01 * HD, 0, 0, 0, 0.072 * HD, 0.046 * HD, 0.013 * HD)),
+        "#f59b9b",
+        { toneShift: 0.15, outline: false },
+      );
+    }
+    // Yeux : grand iris de la couleur choisie, cerne d'encre fin derriere l'iris (jamais
+    // d'enveloppe de contour sur ces pieces), pupille et deux reflets. La couleur reste
+    // ainsi strictement a l'interieur de l'oeil, quelles que soient la teinte et sa clarte.
+    for (const side of [-1, 1]) {
+      const nx = side * 0.375;
+      const ny = 0.088;
+      const nz = 0.923;
+      const frame = new THREE.Matrix4().makeTranslation(HX(side * 0.132), HY(0.024), HZ(0.2995));
+      frame.multiply(new THREE.Matrix4().makeRotationY(Math.atan2(nx, nz)));
+      frame.multiply(new THREE.Matrix4().makeRotationX(-Math.asin(ny)));
+      frame.multiply(new THREE.Matrix4().makeRotationZ(side * 0.085));
+      const putEye = (
+        lx: number,
+        ly: number,
+        lz: number,
+        rx: number,
+        ry: number,
+        rz: number,
+        tint: string,
+        opts: { toneShift?: number; outline?: boolean },
+      ) => {
+        b.add(
+          unitSphere,
+          frame.clone().multiply(xform(lx * HD, ly * HD, lz * HD, 0, 0, 0, rx * HD, ry * HD, rz * HD)),
+          tint,
+          opts,
+        );
+      };
+      putEye(0, 0, -0.005, 0.097, 0.106, 0.028, INK, { toneShift: -0.14, outline: false });
+      putEye(0, 0, 0.003, 0.082, 0.09, 0.03, eyeColor, { toneShift: 0.06, outline: false });
+      putEye(0, 0.002, 0.017, 0.043, 0.052, 0.024, INK, { toneShift: -0.28, outline: false });
+      putEye(-0.027, 0.034, 0.032, 0.021, 0.024, 0.014, PALE, { toneShift: 0.35, outline: false });
+      putEye(0.026, -0.028, 0.029, 0.011, 0.012, 0.009, PALE, { toneShift: 0.35, outline: false });
+    }
+  } else {
+    // Visage historique (PNJ, familiers) : inchange.
+    b.add(new THREE.SphereGeometry(0.34 * HD, 20, 14), xform(0, HY(0), 0, 0, 0, 0, 1, 0.93, 0.96), fur);
+    b.add(new THREE.SphereGeometry(0.155 * HD, 14, 10), xform(0, HY(-0.1), HZ(0.27), 0, 0, 0, 0.85, 0.62, 0.95), PALE);
+    b.add(new THREE.SphereGeometry(0.04 * HD, 8, 6), xform(0, HY(-0.075), HZ(0.405)), INK, { toneShift: -3 });
+    // Yeux : iris de la couleur choisie, pupille a l'encre et reflet clair.
+    for (const side of [-1, 1]) {
+      b.add(
+        new THREE.SphereGeometry(0.062 * HD, 12, 10),
+        xform(HX(side * 0.13), HY(0.04), HZ(0.272), 0, 0, 0, 1, 1.18, 0.5),
+        eyeColor,
+      );
+      b.add(
+        new THREE.SphereGeometry(0.028 * HD, 8, 6),
+        xform(HX(side * 0.128), HY(0.038), HZ(0.305), 0, 0, 0, 1, 1.25, 0.45),
+        INK,
+        { toneShift: -3 },
+      );
+      b.add(new THREE.SphereGeometry(0.014 * HD, 6, 5), xform(HX(side * 0.108), HY(0.062), HZ(0.318)), PALE);
+    }
   }
 
   // --- Oreilles (variantes kitsune) ---
   const earIn = sash;
-  if (ears === "longues") {
+  if (hero) {
+    // Oreilles de renard, legerement aplaties, avec l'interieur bien visible de face.
+    if (ears === "longues") {
+      for (const side of [-1, 1]) {
+        b.add(new THREE.ConeGeometry(HS(0.122), HS(0.62), 12), xform(HX(side * 0.175), HY(0.5), HZ(-0.02), 0, 0, side * -0.17, 1, 1, 0.72), fur);
+        b.add(
+          new THREE.ConeGeometry(HS(0.064), HS(0.36), 10),
+          xform(HX(side * 0.177), HY(0.5), HZ(0.025), 0, 0, side * -0.17, 1, 1, 0.72),
+          earIn,
+          { outline: false },
+        );
+      }
+    } else if (ears === "tombantes") {
+      for (const side of [-1, 1]) {
+        b.add(new THREE.ConeGeometry(HS(0.115), HS(0.4), 12), xform(HX(side * 0.34), HY(0.1), HZ(-0.01), 0, 0, side * -2.35, 1, 1, 0.74), fur);
+        b.add(
+          new THREE.ConeGeometry(HS(0.062), HS(0.21), 10),
+          xform(HX(side * 0.35), HY(0.09), HZ(0.012), 0, 0, side * -2.35, 1, 1, 0.74),
+          earIn,
+          { outline: false },
+        );
+      }
+    } else if (ears === "rondes") {
+      // Oreilles rondes posees sur les tempes : visibles sous le bord des chapeaux larges.
+      for (const side of [-1, 1]) {
+        b.add(unitSphere, xform(HX(side * 0.3), HY(0.13), HZ(-0.01), 0, 0, 0, 0.15 * HD, 0.14 * HD, 0.11 * HD), fur);
+        b.add(
+          unitSphere,
+          xform(HX(side * 0.3), HY(0.13), HZ(0.065), 0, 0, 0, 0.088 * HD, 0.082 * HD, 0.06 * HD),
+          earIn,
+          { outline: false },
+        );
+      }
+    } else {
+      // "droites" : oreilles pointues de renard, inclinees vers l'exterieur.
+      for (const side of [-1, 1]) {
+        b.add(new THREE.ConeGeometry(HS(0.135), HS(0.42), 12), xform(HX(side * 0.185), HY(0.42), HZ(-0.01), 0, 0, side * -0.24, 1, 1, 0.72), fur);
+        b.add(
+          new THREE.ConeGeometry(HS(0.072), HS(0.25), 10),
+          xform(HX(side * 0.19), HY(0.43), HZ(0.042), 0, 0, side * -0.24, 1, 1, 0.72),
+          earIn,
+          { outline: false },
+        );
+      }
+    }
+  } else if (ears === "longues") {
     for (const side of [-1, 1]) {
       b.add(new THREE.ConeGeometry(HS(0.1), HS(0.6), 10), xform(HX(side * 0.17), HY(0.46), HZ(-0.02), 0, 0, side * -0.12), fur);
       b.add(new THREE.ConeGeometry(HS(0.05), HS(0.36), 8), xform(HX(side * 0.172), HY(0.44), HZ(0.04), 0, 0, side * -0.12), earIn);
@@ -318,7 +459,69 @@ function buildBodyBatch(look: KitsuneLook): EngravingBatch {
   }
 
   // --- Couvre-chefs ---
-  if (hat === "bandeau") {
+  if (hero) {
+    // Couvre-chefs ajustes au crane : l'assise epouse la tete (plus de chapeau qui flotte),
+    // les oreilles traversent ou depassent naturellement le bord.
+    if (hat === "bandeau") {
+      b.add(new THREE.TorusGeometry(HS(0.292), HS(0.035), 8, 22), xform(0, HY(0.19), 0, Math.PI / 2, 0, 0), sash);
+      b.add(unitSphere, xform(0, HY(0.19), HZ(-0.285), 0, 0, 0, 0.05 * HD, 0.045 * HD, 0.04 * HD), sash);
+      for (const side of [-1, 1]) {
+        b.add(new THREE.ConeGeometry(HS(0.045), HS(0.22), 8), xform(HX(side * 0.07), HY(0.06), HZ(-0.325), -2.7, 0, side * 0.32), sash);
+      }
+    } else if (hat === "kasa") {
+      // Kasa pose sur le sommet, legerement bascule en arriere pour degager le regard.
+      const kasa = new THREE.Matrix4().makeTranslation(0, HY(0.29), HZ(-0.04));
+      kasa.multiply(new THREE.Matrix4().makeRotationX(-0.2));
+      b.add(new THREE.ConeGeometry(HS(0.48), HS(0.23), 20), kasa.clone().multiply(xform(0, HS(0.115), 0)), GOLD);
+      b.add(new THREE.CylinderGeometry(HS(0.042), HS(0.06), HS(0.05), 10), kasa.clone().multiply(xform(0, HS(0.25), 0)), GOLD_DEEP);
+      b.add(
+        unitSphere,
+        kasa.clone().multiply(xform(0, HS(0.275), 0, 0, 0, 0, 0.05 * HD, 0.045 * HD, 0.05 * HD)),
+        GOLD_DEEP,
+      );
+    } else if (hat === "pointu") {
+      // Chapeau pointu : bord pose sur le front, cone souple legerement penche.
+      const pointed = new THREE.Matrix4().makeTranslation(0, HY(0.25), HZ(-0.02));
+      pointed.multiply(new THREE.Matrix4().makeRotationX(-0.1));
+      pointed.multiply(new THREE.Matrix4().makeRotationZ(0.07));
+      b.add(new THREE.CylinderGeometry(HS(0.46), HS(0.49), HS(0.045), 20), pointed.clone().multiply(xform(0, HS(0.01), 0)), robe);
+      b.add(new THREE.ConeGeometry(HS(0.33), HS(0.58), 18), pointed.clone().multiply(xform(0, HS(0.31), 0)), robe);
+      b.add(new THREE.TorusGeometry(HS(0.273), HS(0.036), 8, 20), pointed.clone().multiply(xform(0, HS(0.12), 0, Math.PI / 2, 0, 0)), sash);
+      b.add(unitSphere, pointed.clone().multiply(xform(0, HS(0.615), 0, 0, 0, 0, 0.048 * HD, 0.048 * HD, 0.048 * HD)), GOLD);
+    } else if (hat === "casque") {
+      // Casque bombe incline vers l'arriere : le bord degage les yeux et couvre la nuque.
+      const helm = new THREE.Matrix4().makeTranslation(0, HY(0), 0);
+      helm.multiply(new THREE.Matrix4().makeRotationX(-0.32));
+      b.add(
+        new THREE.SphereGeometry(HS(0.365), 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.42),
+        helm.clone().multiply(xform(0, 0, 0, 0, 0, 0, 1.03, 0.9, 1.02)),
+        STONE,
+      );
+      b.add(new THREE.TorusGeometry(HS(0.355), HS(0.038), 8, 22), helm.clone().multiply(xform(0, HS(0.08), 0, Math.PI / 2, 0, 0)), GOLD_DEEP);
+      b.add(unitSphere, helm.clone().multiply(xform(0, HS(0.1), HS(0.345), 0, 0, 0, 0.05 * HD, 0.06 * HD, 0.03 * HD)), GOLD);
+      // Protège-joues arrondis, plaques contre les tempes.
+      for (const side of [-1, 1]) {
+        b.add(
+          unitSphere,
+          xform(HX(side * 0.345), HY(0.0), HZ(-0.03), 0, 0, side * -0.1, 0.062 * HD, 0.135 * HD, 0.135 * HD),
+          STONE_DARK,
+        );
+      }
+    } else if (hat === "couronne") {
+      // Couronne posee autour du haut du crane (rayon ajuste au crane a cette hauteur).
+      b.add(new THREE.TorusGeometry(HS(0.292), HS(0.035), 8, 22), xform(0, HY(0.165), 0, Math.PI / 2, 0, 0), GOLD);
+      const cols = [BLOSSOM, FLOWER_GOLD, FLOWER_ROSE, PALE];
+      for (let i = 0; i < 7; i += 1) {
+        const th = (i / 7) * Math.PI * 2;
+        b.add(
+          unitSphere,
+          xform(Math.sin(th) * HS(0.296), HY(0.19), Math.cos(th) * HS(0.296), 0, 0, 0, 0.052 * HD, 0.045 * HD, 0.052 * HD),
+          cols[i % cols.length],
+        );
+      }
+      b.add(unitSphere, xform(0, HY(0.2), HZ(0.288), 0, 0, 0, 0.05 * HD, 0.05 * HD, 0.04 * HD), FLOWER_ROSE);
+    }
+  } else if (hat === "bandeau") {
     b.add(new THREE.TorusGeometry(HS(0.345), HS(0.045), 8, 20), xform(0, HY(0.14), 0, Math.PI / 2, 0, 0), sash);
     b.add(new THREE.ConeGeometry(HS(0.05), HS(0.2), 6), xform(HX(-0.08), HY(0.0), HZ(-0.37), 2.6, 0, 0.5), sash);
     b.add(new THREE.ConeGeometry(HS(0.05), HS(0.2), 6), xform(HX(0.08), HY(0.0), HZ(-0.37), 2.6, 0, -0.5), sash);
@@ -352,14 +555,23 @@ function buildBodyBatch(look: KitsuneLook): EngravingBatch {
   }
 
   // --- Bras, mains, pieds ---
+  const gripsStaff = hero && accessory === "baton";
   for (const side of [-1, 1]) {
+    const grip = gripsStaff && side === 1;
+    const armX = (grip ? 0.43 : 0.38) * W;
+    const armAngle = grip ? 0.52 : 0.42;
     if (outfit === "tunique") {
-      b.add(new THREE.CapsuleGeometry(0.075 * W, 0.26 * H, 4, 10), xform(side * 0.38 * W, BY(0.84), BZ(0.02), 0, 0, side * 0.42), fur);
+      b.add(new THREE.CapsuleGeometry(0.075 * W, 0.26 * H, 4, 10), xform(side * armX, BY(0.84), BZ(0.02), 0, 0, side * armAngle), fur);
       b.add(new THREE.SphereGeometry(0.1 * W, 12, 10), xform(side * 0.36 * W, BY(0.98), 0), robe);
     } else {
-      b.add(new THREE.CapsuleGeometry(0.075 * W, 0.26 * H, 4, 10), xform(side * 0.38 * W, BY(0.84), BZ(0.02), 0, 0, side * 0.42), robe);
+      b.add(new THREE.CapsuleGeometry(0.075 * W, 0.26 * H, 4, 10), xform(side * armX, BY(0.84), BZ(0.02), 0, 0, side * armAngle), robe);
     }
-    b.add(new THREE.SphereGeometry(0.082 * W, 10, 8), xform(side * 0.48 * W, BY(0.63), BZ(0.03)), fur);
+    if (grip) {
+      // Main droite refermee sur le fut du baton.
+      b.add(new THREE.SphereGeometry(0.084 * W, 10, 8), xform(0.565 * W, BY(0.63), BZ(0.1)), fur);
+    } else {
+      b.add(new THREE.SphereGeometry(0.082 * W, 10, 8), xform(side * 0.48 * W, BY(0.63), BZ(0.03)), fur);
+    }
     b.add(new THREE.SphereGeometry(0.11 * W, 10, 8), xform(side * 0.16 * W, BY(0.05), BZ(0.2), 0, 0, 0, 0.9, 0.55, 1.3), fur);
   }
 
@@ -376,28 +588,80 @@ function buildBodyBatch(look: KitsuneLook): EngravingBatch {
     b.add(new THREE.SphereGeometry(0.07 * W, 12, 10), xform(0, BY(0.95), BZ(0.24)), BELL);
     b.add(new THREE.SphereGeometry(0.025 * W, 8, 6), xform(0, BY(0.9), BZ(0.3)), INK, { toneShift: -3 });
   } else if (accessory === "baton") {
-    // Baton de marche tenu dans la main droite ; le feu-follet est pose au sommet,
-    // dans un petit logement dore, et suit l'axe du fut (meme inclinaison).
-    const sx = 0.62 * W;
-    const sz = BZ(0.14);
-    const lean = -0.06;
-    const axis = new THREE.Matrix4().makeRotationZ(lean);
-    // Point du repere du baton (t = hauteur le long du fut depuis son centre).
-    const along = (t: number): [number, number, number] => {
-      const v = new THREE.Vector3(0, t, 0).applyMatrix4(axis);
-      return [sx + v.x, BY(0.8) + v.y, sz + v.z];
-    };
-    b.add(new THREE.CylinderGeometry(0.028 * W, 0.04 * W, 1.5 * H, 10), xform(sx, BY(0.8), sz, 0, 0, lean), WOOD_DARK);
-    // Logement (coupelle) au bout du fut.
-    const cup = along(0.75 * H + 0.02 * H);
-    b.add(new THREE.CylinderGeometry(0.085 * W, 0.045 * W, 0.07 * H, 12), xform(cup[0], cup[1], cup[2], 0, 0, lean), GOLD_DEEP);
-    b.add(new THREE.TorusGeometry(0.08 * W, 0.02 * W, 6, 12), xform(cup[0], cup[1] + 0.03 * H, cup[2], Math.PI / 2, 0, 0), GOLD);
-    // Feu-follet : boule posee dans la coupelle et pointe de flamme dans le prolongement du fut.
-    const ball = along(0.75 * H + 0.115 * H);
-    b.add(new THREE.SphereGeometry(0.082 * W, 14, 10), xform(ball[0], ball[1], ball[2]), FLAME_OUTER, { toneShift: 2 });
-    b.add(new THREE.SphereGeometry(0.045 * W, 10, 8), xform(ball[0], ball[1] - 0.01 * H, ball[2]), FLAME_INNER);
-    const tip = along(0.75 * H + 0.115 * H + 0.07 * W + 0.065 * H);
-    b.add(new THREE.ConeGeometry(0.05 * W, 0.15 * H, 10), xform(tip[0], tip[1], tip[2], 0, 0, lean), FLAME_OUTER);
+    if (hero) {
+      // Baton de marche tenu dans la main droite : la main se referme sur le fut,
+      // legerement incline vers l'exterieur, et le feu-follet reste sous le bord des
+      // couvre-chefs et a l'ecart de la tete : plus de confusion chapeau / baton.
+      const gx = 0.565 * W;
+      const gy = BY(0.63);
+      const gz = BZ(0.1);
+      const lean = -0.21;
+      const staffM = new THREE.Matrix4().makeTranslation(gx, gy, gz);
+      staffM.multiply(new THREE.Matrix4().makeRotationZ(lean));
+      const yBottom = -0.62 * H;
+      const yTop = 0.74 * H;
+      b.add(
+        new THREE.CylinderGeometry(0.026 * W, 0.038 * W, yTop - yBottom, 10),
+        staffM.clone().multiply(xform(0, (yTop + yBottom) / 2, 0)),
+        WOOD_DARK,
+      );
+      // Coupelle et anneau dores au sommet du fut.
+      b.add(
+        new THREE.CylinderGeometry(0.075 * W, 0.042 * W, 0.06 * H, 12),
+        staffM.clone().multiply(xform(0, yTop + 0.02 * H, 0)),
+        GOLD_DEEP,
+      );
+      b.add(
+        new THREE.TorusGeometry(0.07 * W, 0.018 * W, 6, 12),
+        staffM.clone().multiply(xform(0, yTop + 0.05 * H, 0, Math.PI / 2, 0, 0)),
+        GOLD,
+      );
+      // Feu-follet et pointe de flamme dans l'axe du fut : flamme dans les tons
+      // abricot de la palette, bien distincte du jaune paille du kasa.
+      const ballY = yTop + 0.105 * H;
+      b.add(
+        unitSphere,
+        staffM.clone().multiply(xform(0, ballY, 0, 0, 0, 0, 0.075 * W, 0.075 * W, 0.075 * W)),
+        FLAME_INNER,
+        { toneShift: 2 },
+      );
+      b.add(
+        unitSphere,
+        staffM.clone().multiply(xform(0, ballY - 0.01 * H, 0, 0, 0, 0, 0.042 * W, 0.042 * W, 0.042 * W)),
+        FLAME_OUTER,
+        { toneShift: 2 },
+      );
+      b.add(
+        new THREE.ConeGeometry(0.045 * W, 0.14 * H, 10),
+        staffM.clone().multiply(xform(0, ballY + 0.062 * W + 0.06 * H, 0)),
+        FLAME_INNER,
+        { toneShift: 2 },
+      );
+      // Doigts : petit bourrelet de pelage autour du fut, sous la main.
+      b.add(new THREE.TorusGeometry(0.04 * W, 0.022 * W, 6, 12), xform(gx, gy - 0.012 * H, gz, Math.PI / 2, 0, 0), fur);
+    } else {
+      // Baton historique (PNJ) : inchange.
+      const sx = 0.62 * W;
+      const sz = BZ(0.14);
+      const lean = -0.06;
+      const axis = new THREE.Matrix4().makeRotationZ(lean);
+      // Point du repere du baton (t = hauteur le long du fut depuis son centre).
+      const along = (t: number): [number, number, number] => {
+        const v = new THREE.Vector3(0, t, 0).applyMatrix4(axis);
+        return [sx + v.x, BY(0.8) + v.y, sz + v.z];
+      };
+      b.add(new THREE.CylinderGeometry(0.028 * W, 0.04 * W, 1.5 * H, 10), xform(sx, BY(0.8), sz, 0, 0, lean), WOOD_DARK);
+      // Logement (coupelle) au bout du fut.
+      const cup = along(0.75 * H + 0.02 * H);
+      b.add(new THREE.CylinderGeometry(0.085 * W, 0.045 * W, 0.07 * H, 12), xform(cup[0], cup[1], cup[2], 0, 0, lean), GOLD_DEEP);
+      b.add(new THREE.TorusGeometry(0.08 * W, 0.02 * W, 6, 12), xform(cup[0], cup[1] + 0.03 * H, cup[2], Math.PI / 2, 0, 0), GOLD);
+      // Feu-follet : boule posee dans la coupelle et pointe de flamme dans le prolongement du fut.
+      const ball = along(0.75 * H + 0.115 * H);
+      b.add(new THREE.SphereGeometry(0.082 * W, 14, 10), xform(ball[0], ball[1], ball[2]), FLAME_OUTER, { toneShift: 2 });
+      b.add(new THREE.SphereGeometry(0.045 * W, 10, 8), xform(ball[0], ball[1] - 0.01 * H, ball[2]), FLAME_INNER);
+      const tip = along(0.75 * H + 0.115 * H + 0.07 * W + 0.065 * H);
+      b.add(new THREE.ConeGeometry(0.05 * W, 0.15 * H, 10), xform(tip[0], tip[1], tip[2], 0, 0, lean), FLAME_OUTER);
+    }
   } else if (accessory === "sac") {
     // Sac de cueillette porte sur la hanche droite, suspendu a la ceinture par une patte
     // et une boucle doree ; ouverture ouverte d'ou depassent baies et herbe-lune.

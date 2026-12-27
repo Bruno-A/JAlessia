@@ -428,6 +428,7 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       tail: char.tail,
       ears: char.ears,
       scale: 1,
+      hero: true,
     });
     return rig;
   };
