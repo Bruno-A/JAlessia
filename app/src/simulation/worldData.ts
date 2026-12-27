@@ -86,6 +86,51 @@ const CORRIDORS = [
 /** Bornes du suivi de camera (le personnage reste dans le monde agrandi). */
 export const CAMERA_BOUNDS = { minX: -46, maxX: 51.5, minZ: -62, maxZ: 17.5 };
 
+/** Zones du territoire (memes ellipses que la jouabilite) pour la carte illustree. */
+export interface MapAreaDef {
+  id: string;
+  x: number;
+  z: number;
+  rx: number;
+  rz: number;
+}
+
+export const MAP_AREAS: MapAreaDef[] = [
+  { id: "village", ...VILLAGE },
+  { id: "bois", ...ZONE },
+  { id: "est", ...VILLAGE_EST },
+  { id: "ouest", ...VILLAGE_OUEST },
+  { id: "sources", ...SOURCES },
+  { id: "colline", ...COLLINE },
+];
+
+/** Passages etroits praticables (memes rectangles que la jouabilite), pour la carte. */
+export const MAP_CORRIDORS = CORRIDORS;
+
+export interface MapLabelDef {
+  id: string;
+  text: string;
+  x: number;
+  z: number;
+  kind: "region" | "place";
+}
+
+/**
+ * Noms portes sur la carte illustree. Chacun n'apparait que si son point
+ * d'ancrage est explore ou connu : un quartier encore masque ne revele pas son nom.
+ */
+export const MAP_LABELS: MapLabelDef[] = [
+  { id: "village", text: "Vicus Kitsune", x: 1.5, z: 9.8, kind: "region" },
+  { id: "bois", text: "Bois du Grand Renard", x: -10.5, z: -32.5, kind: "region" },
+  { id: "est", text: "Bocage de l'est", x: 31.5, z: 12.2, kind: "region" },
+  { id: "ouest", text: "Vergers de l'ouest", x: -31.0, z: -3.6, kind: "region" },
+  { id: "sources", text: "Sources du Grand Renard", x: -3.5, z: -58.4, kind: "region" },
+  { id: "colline", text: "Colline aux carillons", x: 36.5, z: -29.4, kind: "region" },
+  { id: "sanctuaire", text: "Sanctuaire", x: 6, z: -32.2, kind: "place" },
+  { id: "clairiere", text: "Clairière du renardeau", x: -12.4, z: -23.4, kind: "place" },
+  { id: "bosquet", text: "Bosquet de bambous", x: 16.2, z: -30.6, kind: "place" },
+];
+
 export const SANCTUARY_PLATFORM = { x: 6, z: -29.5, hw: 3.5, hd: 2.7, height: 0.2 };
 
 export function inSanctuaryPlatform(x: number, z: number): boolean {

@@ -71,7 +71,7 @@ export function attachControls(target: HTMLElement, callbacks: PointerCallbacks)
       panning: false,
     });
     if (pointers.size === 2) {
-      // Un second doigt commence un pincement : le glisse eventuel s'arrete (la vue revient sur le personnage).
+      // Un second doigt commence un pincement : le glisse eventuel s'arrete (le decalage deja acquis reste).
       for (const p of pointers.values()) {
         if (p.panning) {
           p.panning = false;

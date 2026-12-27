@@ -69,6 +69,15 @@ input:focus-visible {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Carte illustree (dezoom extreme) : canvas 2D au-dessus de la 3D, sous le grain et le HUD.
+   pointer-events: none : les gestes (clic, glisse, pincement) atteignent le canvas de jeu. */
+.map-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
 /* Grain de papier + vignette par-dessus la 3D, sous l'interface */
 #paper-grain {
   position: absolute;
@@ -113,6 +122,20 @@ input:focus-visible {
 }
 
 #hud > * {
+  pointer-events: auto;
+}
+
+/* Les conteneurs du HUD (rangee camera, actions, colonne des sorts) laissent passer les
+   gestes : seuls les boutons capturent le toucher, pas les vides entre deux boutons. */
+#hud-camera,
+#hud-actions,
+#hud-spells {
+  pointer-events: none;
+}
+
+#hud-camera > *,
+#hud-actions > *,
+#hud-spells > * {
   pointer-events: auto;
 }
 
@@ -377,6 +400,14 @@ input:focus-visible {
   bottom: 14px;
   display: flex;
   gap: 8px;
+}
+
+/* Recentrage sur le personnage : au-dessus de la rangee camera, visible seulement
+   quand la vue est decalee (glisse du fond ou de la carte). */
+.btn-recenter {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
 }
 
 .btn-round {
@@ -1766,8 +1797,22 @@ body.creation-mode #viewport canvas:active {
     font-size: 11.5px;
   }
 
+  /* Telephone : rangee camera resserree et bouton d'interaction sur sa propre ligne
+     au-dessus des actions. Le bouton qui invite a parler ne recouvre plus le zoom « - »
+     et le bouton « Familier » ne touche plus la rangee camera. */
+  #hud-camera .btn-round {
+    width: 48px;
+    height: 48px;
+    font-size: 21px;
+  }
+
   .btn-interact {
-    min-width: 92px;
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 8px);
+    min-width: 0;
+    max-width: min(64vw, 220px);
+    padding: 8px 14px;
   }
 
   .bag-grid {

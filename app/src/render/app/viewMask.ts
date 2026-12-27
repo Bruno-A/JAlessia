@@ -32,6 +32,8 @@ export interface ViewMask {
   /** Peint une zone connue ; true si elle a ete ajoutee au masque. */
   reveal(id: RevealZoneId): boolean;
   exploredGrid(): Uint8Array;
+  /** Grille des zones connues sans y etre alle (pour la carte illustree). */
+  knownGrid(): Uint8Array;
   exploredAt(x: number, z: number): boolean;
   knownAt(x: number, z: number): boolean;
   /** Nombre d'envois de la texture au GPU (diagnostic). */
@@ -96,6 +98,7 @@ export function createViewMask(): ViewMask {
       return true;
     },
     exploredGrid: () => explored,
+    knownGrid: () => known,
     exploredAt: (x, z) => gridAt(explored, x, z),
     knownAt: (x, z) => gridAt(known, x, z),
     uploads: () => uploadCount,

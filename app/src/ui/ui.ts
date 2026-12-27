@@ -62,6 +62,8 @@ export interface UIHandlers {
   familiarAbility(): void;
   rotateCamera(dir: 1 | -1): void;
   zoomCamera(factor: number): void;
+  /** Ramene la vue sur le personnage (bouton ou touche V). */
+  recenterCamera(): void;
   dialogOption(index: number): void;
   buyItem(kind: "baie" | "grelot"): void;
   toggleFamiliar(uid: string): void;
@@ -93,6 +95,8 @@ export interface UI {
   setContinueAvailable(visible: boolean): void;
   hideCreation(): void;
   showHud(visible: boolean): void;
+  /** Affiche ou masque le bouton de recentrage (vue decalee). */
+  setRecenterVisible(visible: boolean): void;
   refresh(): void;
   toast(message: string): void;
   banner(title: string, sub?: string, ms?: number): void;
@@ -786,6 +790,7 @@ export function createUI(): UI {
   };
   const familiarBtn = byId<HTMLButtonElement>("btn-familiar");
   const familiarCd = byId("familiar-cd");
+  const recenterBtn = byId<HTMLButtonElement>("btn-recenter");
   const toastEl = byId("hud-toast");
   const bannerEl = byId("hud-banner");
   const bannerTitle = byId("hud-banner-title");
@@ -813,6 +818,7 @@ export function createUI(): UI {
   byId("btn-rot-right").addEventListener("click", () => handlers.rotateCamera(1));
   byId("btn-zoom-in").addEventListener("click", () => handlers.zoomCamera(0.86));
   byId("btn-zoom-out").addEventListener("click", () => handlers.zoomCamera(1.16));
+  byId("btn-recenter").addEventListener("click", () => handlers.recenterCamera());
   interactBtn.addEventListener("click", () => handlers.interact());
   for (const id of SPELL_IDS) spellButtons[id].btn.addEventListener("click", () => handlers.castSpell(id));
   familiarBtn.addEventListener("click", () => handlers.familiarAbility());
@@ -955,13 +961,15 @@ export function createUI(): UI {
         controls.append(el("div", "help-key", k), el("div", "help-val", v));
       };
       add("Se déplacer", "Touchez / cliquez le sol, ou ZQSD / WASD / flèches");
-      add("Regarder autour", "Maintenez le clic ou le doigt puis faites glisser le fond (la vue revient au personnage au relâchement)");
+      add("Regarder autour", "Maintenez le clic ou le doigt puis faites glisser le fond ; la vue reste là où vous la laissez");
+      add("Recentrer la vue", "Bouton ◎ (au-dessus des contrôles caméra) ou touche V — le bouton n'apparaît que vue décalée");
       add("Parler, examiner, cueillir", "Bouton « Interagir » ou touche Espace / Entrée (ou touchez l'élément)");
       add("Feu-follet (Sorcier)", "Bouton « Feu-follet » ou touche F — rallume les lanternes");
       add("Souffle (Sorcier)", "Bouton « Souffle » ou touche G — fait chanter les carillons et dissipe la brume");
       add("Lueur (Sorcier)", "Bouton « Lueur » ou touche H — fait éclore les fleurs de lune");
       add("Pouvoir du familier", "Bouton « Familier » ou touche R — éveille les braseros");
-      add("Caméra", "Boutons ⟲ ⟳ (+ / −) ou molette et pincement à deux doigts");
+      add("Caméra", "Boutons ⟲ ⟳ (+ / −) ou molette et pincement à deux doigts ; dézoomez jusqu'à la carte illustrée");
+      add("Carte", "Sur la carte : touchez un lieu pour y envoyer le personnage, faites glisser pour déplacer la carte");
       add("Menus", "Boutons Journal, Sac, Familiers, Paramètres (touches J, I, C, P)");
       helpBody.append(
         controls,
@@ -1241,6 +1249,9 @@ export function createUI(): UI {
     },
     showHud(visible: boolean) {
       hud.classList.toggle("hidden", !visible);
+    },
+    setRecenterVisible(visible: boolean) {
+      recenterBtn.classList.toggle("hidden", !visible);
     },
     refresh() {
       if (!bound) return;

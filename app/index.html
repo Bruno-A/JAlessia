@@ -8,7 +8,9 @@
   </head>
   <body>
     <div id="app">
-      <div id="viewport" aria-label="Scène 3D du jeu"></div>
+      <div id="viewport" aria-label="Scène 3D du jeu">
+        <canvas id="map-canvas" class="map-canvas hidden" aria-hidden="true"></canvas>
+      </div>
       <div id="paper-grain" aria-hidden="true"></div>
 
       <!-- HUD en jeu -->
@@ -55,6 +57,7 @@
           <button id="btn-rot-right" class="btn-round" type="button" aria-label="Pivoter la caméra à droite">⟳</button>
           <button id="btn-zoom-in" class="btn-round" type="button" aria-label="Zoomer">+</button>
           <button id="btn-zoom-out" class="btn-round" type="button" aria-label="Dézoomer">−</button>
+          <button id="btn-recenter" class="btn-round btn-recenter hidden" type="button" aria-label="Recentrer sur le personnage (V)" title="Recentrer sur le personnage (V)">◎</button>
         </div>
 
         <div id="hud-actions" class="hud-actions">

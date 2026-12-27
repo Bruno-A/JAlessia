@@ -29,9 +29,10 @@ import {
 } from "./render/world/dynamic";
 import { buildKitsuneRig, type CharacterRig } from "./render/characters/kitsune";
 import { buildFoxCubRig, buildOwlFlightRig, buildOwlRig, OWL_CRUISE_ALTITUDE } from "./render/characters/familiers";
-import { createCameraRig } from "./input/cameraRig";
+import { createCameraRig, mapBlendAt, MAP_ZOOM_START } from "./input/cameraRig";
 import { attachControls } from "./input/controls";
 import { createUI, type UI } from "./ui/ui";
+import { createMapView, type MapDynamicState, type MapNpcInfo, type MapObjectiveInfo } from "./ui/mapView";
 import { buildDialog, npcHasQuestMarker, type DialogNode } from "./simulation/dialogs";
 import { REVEAL_ZONES, VIEW_RADIUS, encodeExplored, exploredGridFrom, type RevealZoneId } from "./simulation/exploration";
 import * as W from "./simulation/worldData";
@@ -197,6 +198,14 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
   scene.background = new THREE.Color(PAPER_HEX);
 
   const cameraRig = createCameraRig(new THREE.Vector3(0, 0, 5));
+
+  // --- Carte illustree (dezoom extreme) : canvas 2D pose sur la scene 3D ---
+  const mapCanvas = document.getElementById("map-canvas");
+  if (!(mapCanvas instanceof HTMLCanvasElement)) throw new Error("Element #map-canvas introuvable");
+  const mapView = createMapView(mapCanvas);
+  // Dernier facteur de zoom en vue de jeu : on y revient quand la carte renvoie vers le terrain.
+  let lastGameZoom = 1;
+  let recenterShown = false;
 
   // --- Apercu de l'ecran de creation (scene dediee, rendu a la demande) ---
   const previewStage = createPreviewStage();
@@ -604,6 +613,25 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
   let tapGestures = 0;
   let panGestures = 0;
 
+  /** Opacite de la carte au zoom courant : 0 = vue de jeu, 1 = carte pleine. */
+  const mapBlend = (): number => mapBlendAt(cameraRig.zoom());
+  /** Vrai quand le dezoom a bascule le terrain en carte illustree. */
+  const inMapMode = (): boolean => cameraRig.zoom() > MAP_ZOOM_START;
+
+  /** Recentre la vue sur le personnage (et la carte si elle est affichee). */
+  const recenterView = () => {
+    cameraRig.resetPan();
+    mapView.resetPan();
+  };
+
+  /** Vrai quand l'ecran est decale par rapport au personnage (vue de jeu ou carte). */
+  const viewOffsetActive = (): boolean => {
+    if (cameraRig.panned()) return true;
+    if (!inMapMode()) return false;
+    const pan = mapView.pan();
+    return Math.abs(pan.x) > 0.5 || Math.abs(pan.y) > 0.5;
+  };
+
   const controls = attachControls(renderer.domElement, {
     onTap: (x, y) => {
       if (mode === "playing" && !ui.anyOverlayOpen()) tapGestures += 1;
@@ -611,20 +639,24 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     },
     onPinch: (scale) => cameraRig.zoomBy(scale),
     onWheel: (deltaY) => cameraRig.zoomBy(deltaY > 0 ? 1.1 : 0.91),
-    // Glisser le fond : le personnage reste ou il est ; au relachement, la vue revient sur lui.
+    // Glisser le fond : le personnage reste ou il est ; au relachement, la vue reste decalee
+    // (bouton / touche V pour recentrer, ou deplacement du personnage).
     onPanStart: () => {
       if (mode !== "playing" || !state || ui.anyOverlayOpen()) return;
       panGestures += 1;
+      // Glisser sur la carte deplace la carte, pas la destination du personnage.
+      if (inMapMode()) return;
       moveTarget = null;
       pendingInteract = null;
       destMarker.set(null);
     },
     onPanMove: (dx, dy) => {
       if (mode !== "playing" || !state || ui.anyOverlayOpen()) return;
-      cameraRig.panByPixels(dx, dy);
+      if (inMapMode()) mapView.panByPixels(dx, dy);
+      else cameraRig.panByPixels(dx, dy);
     },
     onPanEnd: () => {
-      cameraRig.releasePan();
+      cameraRig.endPan();
     },
   });
 
@@ -842,6 +874,7 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     if (state.flags[zone.flag]) return false;
     state.flags[zone.flag] = 1;
     viewMask.reveal(id);
+    mapView.invalidate();
     return true;
   };
 
@@ -1225,6 +1258,28 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
 
   const handleTap = (clientX: number, clientY: number) => {
     if (mode !== "playing" || !state || ui.anyOverlayOpen()) return;
+
+    // 0. Carte illustree : un appui court (sans glisse) envoie le personnage a cet endroit.
+    //    La vue revient en jeu et la camera le suit pendant la marche.
+    if (inMapMode()) {
+      const world = mapView.screenToWorld(clientX, clientY);
+      const spot = W.nearestWalkable(world.x, world.z, 0.36, 3.2);
+      if (!spot) return;
+      mapView.resetPan();
+      cameraRig.resetPan();
+      cameraRig.setZoom(lastGameZoom);
+      pendingInteract = null;
+      if (Math.hypot(spot.x - state.player.x, spot.z - state.player.z) < 0.2) {
+        moveTarget = null;
+        destMarker.set(null);
+        return;
+      }
+      moveTarget = spot;
+      destMarker.set("target");
+      destMarker.sprite.position.set(spot.x, 1.1, spot.z);
+      return;
+    }
+
     const rect = renderer.domElement.getBoundingClientRect();
     ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
@@ -1253,6 +1308,8 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
           pendingInteract = it.id;
           destMarker.set("target");
           destMarker.sprite.position.set(spot.x, 1.2, spot.z);
+          // Le personnage part marcher : la vue se recentre sur lui et le suit.
+          recenterView();
         }
         return;
       }
@@ -1280,7 +1337,12 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     moveTarget = spot;
     destMarker.set("target");
     destMarker.sprite.position.set(spot.x, 1.1, spot.z);
-    if (Math.hypot(spot.x - state.player.x, spot.z - state.player.z) < 0.2) moveTarget = null;
+    if (Math.hypot(spot.x - state.player.x, spot.z - state.player.z) < 0.2) {
+      moveTarget = null;
+    } else {
+      // Le personnage part marcher : la vue se recentre sur lui et le suit.
+      recenterView();
+    }
   };
 
   // --- Dialogues ---
@@ -1440,11 +1502,17 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     cameraRig.setAzimuth(Math.PI / 4);
     cameraRig.setZoom(1);
     cameraRig.follow(state.player.x, W.groundHeight(state.player.x, state.player.z), state.player.z, immediate);
+    lastGameZoom = 1;
+    mapView.resetPan();
+    mapView.setVisible(false, 0);
+    recenterShown = false;
+    ui.setRecenterVisible(false);
     applyWorldFromState();
     syncFamiliars();
     // Memoire d'exploration : grille de la sauvegarde + zones deja revelees, puis disque du personnage.
     viewMask.load(exploredGridFrom(state.explored, state.player.x, state.player.z), state.flags, state.player.x, state.player.z);
     state.explored = encodeExplored(viewMask.exploredGrid());
+    mapView.invalidate();
     updateViewVisibility();
     ui.hideCreation();
     ui.showHud(true);
@@ -1512,6 +1580,7 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     if (controls.consumePress("KeyP")) ui.openPanel("settings");
     if (controls.consumePress("KeyQ")) cameraRig.rotate(-1);
     if (controls.consumePress("KeyE")) cameraRig.rotate(1);
+    if (controls.consumePress("KeyV")) recenterView();
   };
 
   const stepPlayer = (dt: number) => {
@@ -1545,6 +1614,11 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       moveTarget = null;
       pendingInteract = null;
       destMarker.set(null);
+      // Une commande de deplacement recentre la vue sur le personnage et la fait le suivre
+      // (et quitte la carte si elle etait affichee).
+      const wasMap = inMapMode();
+      if (wasMap) cameraRig.setZoom(lastGameZoom);
+      if (wasMap || viewOffsetActive()) recenterView();
     } else if (moveTarget) {
       const dx = moveTarget.x - px;
       const dz = moveTarget.z - pz;
@@ -1868,6 +1942,69 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     parchmentRig.group.visible = isInView(PARCHMENT.x, PARCHMENT.z);
   };
 
+  /**
+   * Etat transmis a la carte illustree : personnage, PNJ a portee de vue (avec leur
+   * marqueur de quete), et reperes des objectifs de quete en cours (meme selection
+   * que les marqueurs 3D : cibles des quetes actives, PNJ a voir ou a qui rendre).
+   */
+  const buildMapState = (): MapDynamicState => {
+    const s = state!;
+    const npcsVisible: MapNpcInfo[] = [];
+    for (const npc of npcs) {
+      if (!isInView(npc.def.x, npc.def.z)) continue;
+      npcsVisible.push({
+        x: npc.def.x,
+        z: npc.def.z,
+        name: npc.def.name,
+        robe: npc.def.robe,
+        marker: npcHasQuestMarker(npc.def.id, s),
+      });
+    }
+    const objectives: MapObjectiveInfo[] = [];
+    const addTarget = (active: boolean, x: number, z: number) => {
+      if (active) objectives.push({ x, z, kind: "target" });
+    };
+    const q = s.quests;
+    for (let i = 0; i < W.QUEST_LANTERNS.length; i += 1) {
+      addTarget(q.q1 === "active" && !s.flags[`lantern_${i}`], W.QUEST_LANTERNS[i].x, W.QUEST_LANTERNS[i].z);
+    }
+    for (let i = 0; i < W.HERB_SPOTS.length; i += 1) {
+      addTarget(q.q2 === "active" && !s.flags[`herb_${i}`], W.HERB_SPOTS[i].x, W.HERB_SPOTS[i].z);
+    }
+    for (let i = 0; i < W.BRAZIERS.length; i += 1) {
+      addTarget(q.q4 === "active" && !s.flags[`brazier_${i}`], W.BRAZIERS[i].x, W.BRAZIERS[i].z);
+    }
+    for (let i = 0; i < W.TEA_SPOTS.length; i += 1) {
+      addTarget(q.q5 === "active" && !s.flags[`the_${i}`], W.TEA_SPOTS[i].x, W.TEA_SPOTS[i].z);
+    }
+    for (let i = 0; i < W.WIND_CHIMES.length; i += 1) {
+      addTarget(q.q6 === "active" && !s.flags[`chime_${i}`], W.WIND_CHIMES[i].x, W.WIND_CHIMES[i].z);
+    }
+    for (let i = 0; i < W.MOON_FLOWERS.length; i += 1) {
+      addTarget(q.q7 === "active" && !s.flags[`flower_${i}`], W.MOON_FLOWERS[i].x, W.MOON_FLOWERS[i].z);
+    }
+    for (let i = 0; i < W.MISTS.length; i += 1) {
+      addTarget(q.q8 === "active" && !s.flags[`mist_${i}`], W.MISTS[i].x, W.MISTS[i].z);
+    }
+    for (let i = 0; i < W.SOURCE_LANTERNS.length; i += 1) {
+      addTarget(q.q10 === "active" && !s.flags[`slantern_${i}`], W.SOURCE_LANTERNS[i].x, W.SOURCE_LANTERNS[i].z);
+    }
+    addTarget(q.q3 === "active" && !s.flags.renardeau_tamed, W.RENARDEAU_SPOT.x, W.RENARDEAU_SPOT.z);
+    addTarget(q.q9 === "active" && !s.flags.hibou_tamed, W.HIBOU_SPOT.x, W.HIBOU_SPOT.z);
+    // PNJ marqueurs hors de portee de vue : repere sur le lieu de l'objectif (sans pictogramme PNJ).
+    for (const npc of npcs) {
+      const marker = npcHasQuestMarker(npc.def.id, s);
+      if (!marker || isInView(npc.def.x, npc.def.z)) continue;
+      objectives.push({ x: npc.def.x, z: npc.def.z, kind: marker === "turnin" ? "turnin" : "quest" });
+    }
+    return {
+      player: { x: s.player.x, z: s.player.z, facing: playerFacing, name: s.character.name },
+      npcs: npcsVisible,
+      objectives,
+      time: elapsed,
+    };
+  };
+
   // La boucle d'animation ne tourne qu'en jeu : l'ecran de creation ne dessine
   // que sur changement (voir renderCreation) et ne consomme rien au repos.
   const update = (dt: number) => {
@@ -1896,6 +2033,7 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     // Memoire d'exploration : marque le disque vu autour du personnage quand il s'est deplace.
     if (viewMask.explore(state.player.x, state.player.z)) {
       state.explored = encodeExplored(viewMask.exploredGrid());
+      mapView.invalidate();
     }
 
     if (playerRig) {
@@ -1920,8 +2058,27 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     currentPrompt = nearestInteractable ? nearestInteractable.label() : null;
     if (currentPrompt !== prevPrompt || nearestInteractable !== prevNearest) ui.refresh();
 
+    const zoomNow = cameraRig.zoom();
+    if (zoomNow <= MAP_ZOOM_START) lastGameZoom = zoomNow;
     cameraRig.follow(state.player.x, W.groundHeight(state.player.x, state.player.z), state.player.z);
     cameraRig.update(dt);
+
+    // Carte illustree : visible au-dela du seuil de dezoom, fondue sur la vue de jeu.
+    const blend = mapBlend();
+    if (blend > 0) {
+      // Rendre visible d'abord : draw() n'agit que sur une carte visible, sinon la
+      // premiere image en carte montrerait un canevas encore vide.
+      mapView.setVisible(true, blend);
+      mapView.draw(buildMapState(), viewMask.exploredGrid(), viewMask.knownGrid());
+    } else if (mapView.visible()) {
+      mapView.setVisible(false, 0);
+    }
+    // Bouton de recentrage : affiche seulement quand l'ecran est decale.
+    const offsetActive = viewOffsetActive();
+    if (offsetActive !== recenterShown) {
+      recenterShown = offsetActive;
+      ui.setRecenterVisible(offsetActive);
+    }
 
     // Sauvegarde automatique periodique : n'ecrit que si l'etat a change depuis la derniere ecriture.
     saveTimer += dt;
@@ -2044,6 +2201,7 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     renderer.setSize(w, h);
     engravingShared.uPixelRatio.value = renderer.getPixelRatio();
     cameraRig.setViewport(w, h);
+    mapView.setViewport(w, h);
     renderCreation();
     bagPortrait.refresh();
   };
@@ -2077,6 +2235,7 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     familiarAbility: () => familiarAbility(),
     rotateCamera: (dir) => cameraRig.rotate(dir),
     zoomCamera: (factor) => cameraRig.zoomBy(factor),
+    recenterCamera: () => recenterView(),
     dialogOption: (index) => handleDialogOption(index),
     buyItem: (kind) => buyItem(kind),
     toggleFamiliar: (uid) => {
@@ -2190,6 +2349,7 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       state.player.x = x;
       state.player.z = z;
       cameraRig.follow(x, W.groundHeight(x, z), z, true);
+      mapView.resetPan();
       return true;
     },
     interactWithId: (id: string) => {
@@ -2264,6 +2424,24 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       }),
       revealZone: (id: RevealZoneId) => revealZone(id),
       readParchment: () => readParchment(),
+      // Carte illustree (dezoom extreme) : etat, conversions ecran <-> monde, recentrage.
+      map: {
+        visible: () => mapView.visible(),
+        opacity: () => mapView.opacity(),
+        blend: () => mapBlend(),
+        mode: () => inMapMode(),
+        pan: () => mapView.pan(),
+        resetPan: () => mapView.resetPan(),
+        info: () => mapView.info(),
+        worldToScreen: (x: number, z: number) => mapView.worldToScreen(x, z),
+        screenToWorld: (x: number, y: number) => mapView.screenToWorld(x, y),
+        objectives: () => (state ? buildMapState().objectives : []),
+        npcs: () => (state ? buildMapState().npcs : []),
+        recenterVisible: () => recenterShown,
+        lastGameZoom: () => lastGameZoom,
+      },
+      recenter: () => recenterView(),
+      zoom: () => cameraRig.zoom(),
     },
     canStandAt: (x: number, z: number, radius = 0.36) => W.canStand(x, z, radius),
     // Deplacement du personnage : position, cible en cours, distance restante, orientation, pas.

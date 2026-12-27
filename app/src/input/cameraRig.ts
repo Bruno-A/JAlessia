@@ -3,9 +3,13 @@ import { CAMERA_BOUNDS } from "../simulation/worldData";
 
 /**
  * Camera orthographique isometrique avec rotation par paliers de 90 deg et zoom.
- * Suit une cible au sol avec lissage, et accepte un decalage temporaire (pan) :
+ * Suit une cible au sol avec lissage, et accepte un decalage (pan) :
  * le fond se deplace pendant le geste, le personnage ne bouge pas dans le monde ;
- * au relachement, la vue revient sur le personnage.
+ * au relachement, la vue reste la ou le geste s'est arrete jusqu'a un recentrage
+ * (bouton, touche V) ou un deplacement du personnage.
+ *
+ * La plage de zoom s'etend jusqu'a une carte illustree : au-dela de MAP_ZOOM_START
+ * (dezoome), le terrain laisse place a la carte ; en zoomant, on revient en vue de jeu.
  */
 
 export interface CameraRig {
@@ -25,8 +29,10 @@ export interface CameraRig {
   groundRight(): { x: number; z: number };
   /** Decale la vue de (dx, dy) pixels ecran par rapport au personnage (glisser le fond). */
   panByPixels(dx: number, dy: number): void;
-  /** Relache le fond : la camera revient doucement sur le personnage. */
-  releasePan(): void;
+  /** Fin du geste de glisse : le decalage courant est conserve (la vue reste decalee). */
+  endPan(): void;
+  /** Annule le decalage : la camera revient doucement sur le personnage. */
+  resetPan(): void;
   /** Decalage courant de la vue par rapport au personnage, en unites monde. */
   panX(): number;
   panZ(): number;
@@ -35,6 +41,8 @@ export interface CameraRig {
   /** Composantes du decalage courant dans les axes ecran (unites monde). */
   panAxes(): { up: number; right: number };
   panning(): boolean;
+  /** Vrai si la vue est actuellement decalee du personnage. */
+  panned(): boolean;
   /** Cible courante et cible visee de la camera (unites monde). */
   targetX(): number;
   targetZ(): number;
@@ -52,6 +60,18 @@ const DISTANCE = 46;
  * vers les cotes) ; le personnage reste donc toujours a l'ecran.
  */
 export const PAN_KEEP_VISIBLE = 0.72;
+
+/** Bornes du zoom : rapproche (0,62) jusqu'au dezoom carte (2,6). */
+export const ZOOM_MIN = 0.62;
+export const ZOOM_MAX = 2.6;
+/** A partir de ce dezoom, le terrain bascule en carte illustree (fondu jusqu'a MAP_ZOOM_FULL). */
+export const MAP_ZOOM_START = 1.85;
+export const MAP_ZOOM_FULL = 2.0;
+
+/** Opacite de la carte pour un facteur de zoom donne : 0 = vue de jeu, 1 = carte pleine. */
+export function mapBlendAt(zoomFactor: number): number {
+  return Math.max(0, Math.min(1, (zoomFactor - MAP_ZOOM_START) / (MAP_ZOOM_FULL - MAP_ZOOM_START)));
+}
 
 export function createCameraRig(initialTarget = new THREE.Vector3(0, 0.8, 2)): CameraRig {
   const camera = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.1, 140);
@@ -119,6 +139,20 @@ export function createCameraRig(initialTarget = new THREE.Vector3(0, 0.8, 2)): C
     desired.set(followX + panX, 0, followZ + panZ);
   };
 
+  /** Borne le decalage courant sur l'ellipse du cadre (72 % dans chaque axe). */
+  const clampPan = () => {
+    const f = panFrame();
+    const a = panX * f.upX + panZ * f.upZ;
+    const b = panX * f.rightX + panZ * f.rightZ;
+    const q = Math.hypot(a / f.maxUp, b / f.maxRight);
+    if (q > 1) {
+      const na = a / q;
+      const nb = b / q;
+      panX = na * f.upX + nb * f.rightX;
+      panZ = na * f.upZ + nb * f.rightZ;
+    }
+  };
+
   updateFrustum();
   placeCamera();
 
@@ -129,6 +163,7 @@ export function createCameraRig(initialTarget = new THREE.Vector3(0, 0.8, 2)): C
       height = Math.max(1, h);
       aspect = width / height;
       updateFrustum();
+      clampPan();
     },
     follow(x: number, y: number, z: number, immediate = false) {
       followX = Math.max(CAMERA_BOUNDS.minX, Math.min(CAMERA_BOUNDS.maxX, x));
@@ -148,12 +183,14 @@ export function createCameraRig(initialTarget = new THREE.Vector3(0, 0.8, 2)): C
       angleTarget += (dir * Math.PI) / 2;
     },
     zoomBy(factor: number) {
-      zoomFactor = Math.max(0.62, Math.min(1.55, zoomFactor * factor));
+      zoomFactor = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, zoomFactor * factor));
       updateFrustum();
+      clampPan();
     },
     setZoom(factor: number) {
-      zoomFactor = Math.max(0.62, Math.min(1.55, factor));
+      zoomFactor = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, factor));
       updateFrustum();
+      clampPan();
     },
     setAutoRotate(enabled: boolean) {
       autoRotate = enabled;
@@ -165,7 +202,7 @@ export function createCameraRig(initialTarget = new THREE.Vector3(0, 0.8, 2)): C
     },
     update(dt: number) {
       if (autoRotate) angleTarget += dt * 0.35;
-      // Pendant le glisse, la camera suit la main presque immediatement ; au relachement, retour doux.
+      // Pendant le glisse, la camera suit la main presque immediatement ; apres le geste, deplacement doux.
       const k = 1 - Math.exp(-dt * (isPanning ? 26 : 7));
       angleCurrent += (angleTarget - angleCurrent) * (1 - Math.exp(-dt * 9));
       updateDesired();
@@ -197,19 +234,15 @@ export function createCameraRig(initialTarget = new THREE.Vector3(0, 0.8, 2)): C
       panX += moveX;
       panZ += moveZ;
       // Bornage sur l'ellipse du cadre : 72 % dans chaque axe, jamais plus.
-      const a = panX * f.upX + panZ * f.upZ;
-      const b = panX * f.rightX + panZ * f.rightZ;
-      const q = Math.hypot(a / f.maxUp, b / f.maxRight);
-      if (q > 1) {
-        const na = a / q;
-        const nb = b / q;
-        panX = na * f.upX + nb * f.rightX;
-        panZ = na * f.upZ + nb * f.rightZ;
-      }
+      clampPan();
       isPanning = true;
       updateDesired();
     },
-    releasePan() {
+    endPan() {
+      // Le geste est fini mais le decalage reste : la vue ne revient pas toute seule.
+      isPanning = false;
+    },
+    resetPan() {
       panX = 0;
       panZ = 0;
       isPanning = false;
@@ -220,6 +253,7 @@ export function createCameraRig(initialTarget = new THREE.Vector3(0, 0.8, 2)): C
     panLimit,
     panAxes,
     panning: () => isPanning,
+    panned: () => panX !== 0 || panZ !== 0,
     targetX: () => target.x,
     targetZ: () => target.z,
     desiredX: () => desired.x,
