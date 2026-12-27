@@ -34,6 +34,7 @@ import { attachControls } from "./input/controls";
 import { createUI, type UI } from "./ui/ui";
 import { createMapView, type MapDynamicState, type MapNpcInfo, type MapObjectiveInfo } from "./ui/mapView";
 import { buildDialog, npcHasQuestMarker, type DialogNode } from "./simulation/dialogs";
+import { findPath } from "./simulation/pathfind";
 import { REVEAL_ZONES, VIEW_RADIUS, encodeExplored, exploredGridFrom, type RevealZoneId } from "./simulation/exploration";
 import * as W from "./simulation/worldData";
 import {
@@ -227,6 +228,9 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
   let playerRig: CharacterRig | null = null;
   let playerFacing = Math.PI;
   let moveTarget: { x: number; z: number } | null = null;
+  // Chemin de points de passage pour un deplacement lance depuis la carte (sinon ligne droite).
+  let movePath: { x: number; z: number }[] | null = null;
+  let pathIndex = 0;
   let pendingInteract: string | null = null;
   let currentPrompt: string | null = null;
   let nearestInteractable: Interactable | null = null;
@@ -602,6 +606,14 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
   destMarker.sprite.visible = false;
   scene.add(destMarker.sprite);
 
+  /** Abandonne la destination en cours (et son chemin eventuel). */
+  const clearMoveTarget = (): void => {
+    moveTarget = null;
+    movePath = null;
+    pathIndex = 0;
+    destMarker.set(null);
+  };
+
   // --- Familiers actifs (suiveurs) ---
   const familiarRuntimes = new Map<string, FamiliarRuntime>();
 
@@ -646,9 +658,8 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       panGestures += 1;
       // Glisser sur la carte deplace la carte, pas la destination du personnage.
       if (inMapMode()) return;
-      moveTarget = null;
+      clearMoveTarget();
       pendingInteract = null;
-      destMarker.set(null);
     },
     onPanMove: (dx, dy) => {
       if (mode !== "playing" || !state || ui.anyOverlayOpen()) return;
@@ -1227,7 +1238,7 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
   const interactWith = (it: Interactable) => {
     if (!state || !it.active()) return;
     pendingInteract = null;
-    moveTarget = null;
+    clearMoveTarget();
     it.act();
   };
 
@@ -1270,13 +1281,19 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       cameraRig.setZoom(lastGameZoom);
       pendingInteract = null;
       if (Math.hypot(spot.x - state.player.x, spot.z - state.player.z) < 0.2) {
-        moveTarget = null;
-        destMarker.set(null);
+        clearMoveTarget();
         return;
       }
-      moveTarget = spot;
+      // Trajet lointain : chemin calcule qui contourne batiments, rochers et berges et
+      // passe par le pont. Sans chemin, le personnage va au point atteignable le plus proche.
+      const route = findPath(state.player.x, state.player.z, spot.x, spot.z);
+      const points = route ? route.points : [{ x: spot.x, z: spot.z }];
+      const goal = points[points.length - 1];
+      moveTarget = { x: goal.x, z: goal.z };
+      movePath = points.length > 1 ? points : null;
+      pathIndex = 0;
       destMarker.set("target");
-      destMarker.sprite.position.set(spot.x, 1.1, spot.z);
+      destMarker.sprite.position.set(goal.x, 1.1, goal.z);
       return;
     }
 
@@ -1305,6 +1322,8 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
         const spot = findApproach(it, it.range);
         if (spot) {
           moveTarget = spot;
+          movePath = null;
+          pathIndex = 0;
           pendingInteract = it.id;
           destMarker.set("target");
           destMarker.sprite.position.set(spot.x, 1.2, spot.z);
@@ -1335,6 +1354,9 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       return;
     }
     moveTarget = spot;
+    // Deplacement dans la vue de jeu : ligne droite, comme avant (pas de chemin calcule).
+    movePath = null;
+    pathIndex = 0;
     destMarker.set("target");
     destMarker.sprite.position.set(spot.x, 1.1, spot.z);
     if (Math.hypot(spot.x - state.player.x, spot.z - state.player.z) < 0.2) {
@@ -1503,6 +1525,8 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     cameraRig.setZoom(1);
     cameraRig.follow(state.player.x, W.groundHeight(state.player.x, state.player.z), state.player.z, immediate);
     lastGameZoom = 1;
+    clearMoveTarget();
+    pendingInteract = null;
     mapView.resetPan();
     mapView.setVisible(false, 0);
     recenterShown = false;
@@ -1611,21 +1635,27 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       const len = Math.hypot(dirX, dirZ) || 1;
       dirX /= len;
       dirZ /= len;
-      moveTarget = null;
+      clearMoveTarget();
       pendingInteract = null;
-      destMarker.set(null);
       // Une commande de deplacement recentre la vue sur le personnage et la fait le suivre
       // (et quitte la carte si elle etait affichee).
       const wasMap = inMapMode();
       if (wasMap) cameraRig.setZoom(lastGameZoom);
       if (wasMap || viewOffsetActive()) recenterView();
     } else if (moveTarget) {
-      const dx = moveTarget.x - px;
-      const dz = moveTarget.z - pz;
+      // Chemin venu de la carte : viser le prochain point de passage jusqu'a la destination.
+      if (movePath) {
+        const lastIndex = movePath.length - 1;
+        while (pathIndex < lastIndex && Math.hypot(movePath[pathIndex].x - px, movePath[pathIndex].z - pz) < 0.26) {
+          pathIndex += 1;
+        }
+      }
+      const aim = movePath && pathIndex < movePath.length - 1 ? movePath[pathIndex] : moveTarget;
+      const dx = aim.x - px;
+      const dz = aim.z - pz;
       const dist = Math.hypot(dx, dz);
       if (dist < 0.1) {
-        moveTarget = null;
-        destMarker.set(null);
+        clearMoveTarget();
         // Arrive au point d'approche : on declenche l'interaction en attente si la cible est a portee.
         if (pendingInteract) {
           const id = pendingInteract;
@@ -1664,11 +1694,13 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       movedZ = sz;
     }
     if (movedX === 0 && movedZ === 0) {
-      // Bloque (aucun axe libre) : on abandonne la destination et l'interaction en attente.
-      if (moveTarget) {
-        moveTarget = null;
-        destMarker.set(null);
+      // Bloque (aucun axe libre). Sur un chemin calcule (clic sur la carte), on tente le
+      // point de passage suivant ; sinon on abandonne la destination et l'interaction en attente.
+      if (movePath && pathIndex < movePath.length - 1) {
+        pathIndex += 1;
+        return { moving: false, speed: 0 };
       }
+      if (moveTarget) clearMoveTarget();
       pendingInteract = null;
       return { moving: false, speed: 0 };
     }
@@ -1685,15 +1717,13 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       const it = interactableById.get(pendingInteract);
       if (!it || !it.active()) {
         pendingInteract = null;
-        moveTarget = null;
-        destMarker.set(null);
+        clearMoveTarget();
       } else {
         const d = Math.hypot(it.x - state.player.x, it.z - state.player.z);
         if (d <= it.range) {
           const id = pendingInteract;
           pendingInteract = null;
-          moveTarget = null;
-          destMarker.set(null);
+          clearMoveTarget();
           const target = interactableById.get(id);
           if (target) interactWith(target);
         }
@@ -1991,10 +2021,13 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     }
     addTarget(q.q3 === "active" && !s.flags.renardeau_tamed, W.RENARDEAU_SPOT.x, W.RENARDEAU_SPOT.z);
     addTarget(q.q9 === "active" && !s.flags.hibou_tamed, W.HIBOU_SPOT.x, W.HIBOU_SPOT.z);
-    // PNJ marqueurs hors de portee de vue : repere sur le lieu de l'objectif (sans pictogramme PNJ).
+    // PNJ marqueurs hors de portee de vue : repere sur le lieu de l'objectif (sans pictogramme PNJ),
+    // seulement si l'emplacement est deja explore ou connu : rien ne doit se deviner sur le
+    // parchemin nu. Les cibles des quetes en cours, elles, restent marquees meme en zone masquee.
     for (const npc of npcs) {
       const marker = npcHasQuestMarker(npc.def.id, s);
       if (!marker || isInView(npc.def.x, npc.def.z)) continue;
+      if (!viewMask.exploredAt(npc.def.x, npc.def.z) && !viewMask.knownAt(npc.def.x, npc.def.z)) continue;
       objectives.push({ x: npc.def.x, z: npc.def.z, kind: marker === "turnin" ? "turnin" : "quest" });
     }
     return {
@@ -2350,6 +2383,7 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       state.player.z = z;
       cameraRig.follow(x, W.groundHeight(x, z), z, true);
       mapView.resetPan();
+      clearMoveTarget();
       return true;
     },
     interactWithId: (id: string) => {
@@ -2456,6 +2490,8 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
         dt: lastStepDt,
         target: moveTarget ? { x: moveTarget.x, z: moveTarget.z } : null,
         targetDist: moveTarget ? Math.hypot(moveTarget.x - state.player.x, moveTarget.z - state.player.z) : null,
+        path: movePath ? movePath.map((p) => ({ x: p.x, z: p.z })) : null,
+        pathIndex,
         pendingInteract,
       };
     },
