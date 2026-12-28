@@ -17,11 +17,11 @@ import { canStand, type Vec2 } from "./worldData";
  */
 
 const CELL = 0.5;
-/** Bornes de la grille : couvre les six zones jouables et leurs couloirs. */
+/** Bornes de la grille : couvre les huit zones jouables et leurs couloirs. */
 const X0 = -46;
-const Z0 = -61.5;
-const NX = 193; // -46 .. 50,5
-const NZ = 156; // -61,5 .. 16,5
+const Z0 = -93;
+const NX = 250; // -46 .. 79
+const NZ = 222; // -93 .. 18
 const RADIUS = 0.36;
 const SAMPLE = 0.1;
 const INF = Number.POSITIVE_INFINITY;

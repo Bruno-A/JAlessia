@@ -5,20 +5,27 @@ import { createPreviewStage } from "./render/app/previewStage";
 import { createBagPortrait } from "./render/app/bagPortrait";
 import { createViewMask } from "./render/app/viewMask";
 import { engravingShared, PAPER_HEX } from "./render/engraving/engraving";
+import { GOLD } from "./palette";
 import { buildStaticWorld } from "./render/world/buildWorld";
 import {
   buildBrazier,
   buildBush,
+  buildCache,
   buildChime,
+  buildFestivalDrum,
+  buildFrostCrystal,
   buildHerb,
+  buildMirrorStone,
   buildMist,
   buildMoonFlower,
   buildQuestLantern,
   buildScroll,
+  buildSkyLantern,
   buildTeaBush,
   createGlowSprite,
   createMarker,
   type BushRig,
+  type CacheRig,
   type ChimeRig,
   type HerbRig,
   type LitRig,
@@ -31,7 +38,7 @@ import { buildKitsuneRig, type CharacterRig } from "./render/characters/kitsune"
 import { buildFoxCubRig, buildOwlFlightRig, buildOwlRig, OWL_CRUISE_ALTITUDE } from "./render/characters/familiers";
 import { createCameraRig, mapBlendAt, MAP_ZOOM_START } from "./input/cameraRig";
 import { attachControls } from "./input/controls";
-import { createUI, type UI } from "./ui/ui";
+import { createUI, type PanelKind, type UI } from "./ui/ui";
 import { createMapView, type MapDynamicState, type MapNpcInfo, type MapObjectiveInfo } from "./ui/mapView";
 import { buildDialog, npcHasQuestMarker, type DialogNode } from "./simulation/dialogs";
 import { findPath } from "./simulation/pathfind";
@@ -39,20 +46,27 @@ import { REVEAL_ZONES, VIEW_RADIUS, encodeExplored, exploredGridFrom, type Revea
 import * as W from "./simulation/worldData";
 import {
   BRAZIERS_TOTAL,
+  CLOTHING,
   CHIMES_TOTAL,
   FAMILIAR_SELL_PRICE,
   FAMILIAR_SPECIES,
+  FESTIVAL_DRUMS_TOTAL,
   FLOWERS_TOTAL,
+  FROST_TOTAL,
   ITEMS,
   LANTERNS_TOTAL,
   MAX_WARDROBE,
+  MIRROR_TOTAL,
   MISTS_TOTAL,
   PRESETS,
   QUESTS,
   QUEST_ORDER,
   SHOP_BAIE_PRICE,
+  SKY_LANTERNS_TOTAL,
   SOURCE_LANTERNS_TOTAL,
   SPELL_IDS,
+  SPELL_INFO,
+  SPELL_UNLOCK,
   TEA_TOTAL,
   SHOP_BELL_PRICE,
   acceptQuest,
@@ -61,28 +75,39 @@ import {
   addItem,
   addWardrobeEntry,
   applyLookToCharacter,
+  buyClothing as buyClothingState,
   characterFromPreset,
   clearSave,
   createInitialState,
+  currentQuestStep,
   cyclePelage,
+  equipClothing as equipClothingState,
   finishQuest,
   hasSave,
+  hasSpell,
+  hasTalent,
   itemCount,
   loadGame,
   loadWardrobe,
   lookOfCharacter,
+  ownsClothing,
   refreshQuests,
   removeItem,
   removeWardrobeEntry,
+  restoreOriginLook as restoreOriginLookState,
   saveGame,
   savedAtOf,
   setFamiliarActive,
   sellFamiliar as sellFamiliarState,
+  storyAdvance,
+  withClothing,
   type CharacterInfo,
+  type ClothingId,
   type Familiar,
   type GameState,
   type OutfitLook,
   type QuestId,
+  type ShopId,
   type SpellId,
 } from "./simulation/state";
 
@@ -110,6 +135,8 @@ interface FamiliarRuntime {
   uid: string;
   species: Familiar["species"];
   rig: CharacterRig;
+  /** Halo dore du familier (Benediction du Grand Renard, niveau 10). */
+  halo: THREE.Sprite;
   fox?: ReturnType<typeof buildFoxCubRig>;
   /** Variante volante du hibou (familiers suiveurs) : null pour les familiers au sol. */
   owlFlight?: ReturnType<typeof buildOwlFlightRig>;
@@ -156,16 +183,33 @@ const SPELL_ORB_COLOR: Record<SpellId, string> = {
   feu: "#ffe9a8",
   souffle: "#d9f3e6",
   lueur: "#d6e4ff",
+  givre: "#d6ecff",
+  eclat: "#ffe4b8",
+  aurore: "#ffe1f0",
+  melodie: "#e6d6ff",
 };
 /** Aide affichee seulement quand la quete du sort est en cours et qu'aucune cible n'est a portee. */
 const SPELL_HINT: Record<SpellId, string> = {
   feu: "Approchez-vous d'une lanterne éteinte (F).",
   souffle: "Approchez-vous d'un carillon ou d'une nappe de brume (G).",
   lueur: "Approchez-vous d'une fleur de lune (H).",
+  givre: "Approchez-vous d'un cristal de givre de Yukimura (T).",
+  eclat: "Approchez-vous d'un miroir d'aurore d'Akatsuki (Y).",
+  aurore: "Approchez-vous d'une lanterne céleste ou de fête (U).",
+  melodie: "Approchez-vous d'un tambour de fête (B).",
 };
 const FAMILIAR_COOLDOWN = 2.4;
 const FAMILIAR_COOLDOWN_BELL = 1.0;
 const FAMILIAR_RANGE = 5.2;
+/** Portee du Flair pour renifler une cachette, et bonus du Grand flair. */
+const FAMILIAR_CACHE_RANGE = 5.0;
+const FAMILIAR_CACHE_RANGE_BONUS = 1.5;
+/** Reduction de recharge apportee par la Benediction (niveau 10). */
+const BENEDICTION_RECHARGE = 0.75;
+/** Gain de vitesse de l'Elan kitsune (niveau 7). */
+const ELAN_SPEED = 1.1;
+/** Recharge du familier reduite par l'Elan kitsune (niveau 7). */
+const ELAN_RECHARGE = 0.7;
 /** Le hibou en vol ne s'approche jamais a moins de cette distance du personnage (il ne le traverse pas). */
 const OWL_PLAYER_CLEARANCE = 1.0;
 /** Longueur maximale d'un sous-pas du hibou : il ne saute jamais par-dessus la zone interdite. */
@@ -236,8 +280,14 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
   let nearestInteractable: Interactable | null = null;
   let dialogNode: DialogNode | null = null;
   let dialogNpcId: string | null = null;
-  const spellCooldowns: Record<SpellId, number> = { feu: 0, souffle: 0, lueur: 0 };
+  const spellCooldowns: Record<SpellId, number> = {
+    feu: 0, souffle: 0, lueur: 0, givre: 0, eclat: 0, aurore: 0, melodie: 0,
+  };
   let familiarCooldown = 0;
+  /** Boutique ouverte dans le panneau (Kenta, Tsuru ou Sumire). */
+  let currentShop: ShopId = "kenta";
+  /** Vetement en cours d'essai dans la boutique (null = tenue reelle du personnage). */
+  let trialId: ClothingId | null = null;
   let famCooldownMax = FAMILIAR_COOLDOWN;
   let saveTimer = 0;
   // Sauvegarde : empreinte de l'etat deja ecrit (hors temps de jeu), horodatage et compteur d'ecritures.
@@ -520,6 +570,233 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     });
   });
 
+  // --- Yukimura : cristaux de givre (Souffle de givre, quete q11) ---
+  const frostRigs: LitRig[] = [];
+  const frostMarkers: MarkerSprite[] = [];
+  const frostTargets: SpellTarget[] = [];
+  W.FROST_CRYSTALS.forEach((pos, i) => {
+    const rig = buildFrostCrystal(pos.x, pos.z);
+    scene.add(rig.group);
+    frostRigs.push(rig);
+    const marker = createMarker();
+    marker.sprite.position.set(0, 2.0, 0);
+    rig.group.add(marker.sprite);
+    frostMarkers.push(marker);
+    const target: SpellTarget = {
+      id: `frost_${i}`,
+      spell: "givre",
+      x: pos.x,
+      z: pos.z,
+      y: 0.9,
+      active: () => state !== null && !state.flags[`frost_${i}`],
+      apply: () => bloomFrostNow(i),
+    };
+    frostTargets.push(target);
+    spellTargets.push(target);
+    registerInteractable({
+      id: `frost_${i}`,
+      x: pos.x,
+      z: pos.z,
+      range: 2.5,
+      root: rig.group,
+      active: () => state !== null && !state.flags[`frost_${i}`],
+      label: () => "Glacer le cristal de givre (Souffle de givre)",
+      act: () => castSpellOnTarget(frostTargets[i]),
+    });
+  });
+
+  // --- Akatsuki : miroirs d'aurore (Eclat de miroir, quete q12) ---
+  const mirrorRigs: LitRig[] = [];
+  const mirrorMarkers: MarkerSprite[] = [];
+  const mirrorTargets: SpellTarget[] = [];
+  W.MIRROR_STONES.forEach((pos, i) => {
+    const rig = buildMirrorStone(pos.x, pos.z);
+    scene.add(rig.group);
+    mirrorRigs.push(rig);
+    const marker = createMarker();
+    marker.sprite.position.set(0, 2.15, 0);
+    rig.group.add(marker.sprite);
+    mirrorMarkers.push(marker);
+    const target: SpellTarget = {
+      id: `mirror_${i}`,
+      spell: "eclat",
+      x: pos.x,
+      z: pos.z,
+      y: 1.24,
+      active: () => state !== null && !state.flags[`mirror_${i}`],
+      apply: () => awakeMirrorNow(i),
+    };
+    mirrorTargets.push(target);
+    spellTargets.push(target);
+    registerInteractable({
+      id: `mirror_${i}`,
+      x: pos.x,
+      z: pos.z,
+      range: 2.5,
+      root: rig.group,
+      active: () => state !== null && !state.flags[`mirror_${i}`],
+      label: () => "Réveiller le miroir d'aurore (Éclat de miroir)",
+      act: () => castSpellOnTarget(mirrorTargets[i]),
+    });
+  });
+
+  // --- Lanternes celestes (Lueur d'aurore, quete q13) : 0-1 Yukimura, 2-4 Akatsuki ---
+  const skyRigs: LitRig[] = [];
+  const skyMarkers: MarkerSprite[] = [];
+  const skyTargets: SpellTarget[] = [];
+  W.SKY_LANTERNS.forEach((pos, i) => {
+    const rig = buildSkyLantern(pos.x, pos.z);
+    scene.add(rig.group);
+    skyRigs.push(rig);
+    const marker = createMarker();
+    marker.sprite.position.set(0.46, 2.45, 0);
+    rig.group.add(marker.sprite);
+    skyMarkers.push(marker);
+    const target: SpellTarget = {
+      id: `skylantern_${i}`,
+      spell: "aurore",
+      x: pos.x,
+      z: pos.z,
+      y: 1.68,
+      active: () => state !== null && !state.flags[`skylantern_${i}`],
+      apply: () => lightSkyLanternNow(i),
+    };
+    skyTargets.push(target);
+    spellTargets.push(target);
+    registerInteractable({
+      id: `skylantern_${i}`,
+      x: pos.x,
+      z: pos.z,
+      range: 2.6,
+      root: rig.group,
+      active: () => state !== null && !state.flags[`skylantern_${i}`],
+      label: () => "Allumer la lanterne céleste (Lueur d'aurore)",
+      act: () => castSpellOnTarget(skyTargets[i]),
+    });
+  });
+
+  // --- Tambours de fete (Melodie du tambour, q15 et q16) : 0-1 Yukimura, 2-3 Akatsuki, 4-5 sanctuaire ---
+  const drumRigs: LitRig[] = [];
+  const drumMarkers: MarkerSprite[] = [];
+  const drumTargets: SpellTarget[] = [];
+  W.FESTIVAL_DRUMS.forEach((pos, i) => {
+    const rig = buildFestivalDrum(pos.x, pos.z);
+    scene.add(rig.group);
+    drumRigs.push(rig);
+    const marker = createMarker();
+    marker.sprite.position.set(0, 2.05, 0);
+    rig.group.add(marker.sprite);
+    drumMarkers.push(marker);
+    const target: SpellTarget = {
+      id: `drum_${i}`,
+      spell: "melodie",
+      x: pos.x,
+      z: pos.z,
+      y: 1.02,
+      active: () => state !== null && !state.flags[`drum_${i}`],
+      apply: () => beatDrumNow(i),
+    };
+    drumTargets.push(target);
+    spellTargets.push(target);
+    registerInteractable({
+      id: `drum_${i}`,
+      x: pos.x,
+      z: pos.z,
+      range: 2.6,
+      root: rig.group,
+      active: () => state !== null && !state.flags[`drum_${i}`],
+      label: () => "Faire vibrer le tambour (Mélodie du tambour)",
+      act: () => castSpellOnTarget(drumTargets[i]),
+    });
+  });
+
+  // --- Grande lanterne de la fete (place de Vicus Kitsune, q15) et lanterne du voeu (sanctuaire, q16) ---
+  const festivalLanternRig = buildQuestLantern(W.FESTIVAL_LANTERN.x, W.FESTIVAL_LANTERN.z);
+  scene.add(festivalLanternRig.group);
+  const festivalLanternMarker = createMarker();
+  festivalLanternMarker.sprite.position.set(0, 2.75, 0);
+  festivalLanternRig.group.add(festivalLanternMarker.sprite);
+  const festivalLanternTarget: SpellTarget = {
+    id: "festival_lantern",
+    spell: "aurore",
+    x: W.FESTIVAL_LANTERN.x,
+    z: W.FESTIVAL_LANTERN.z,
+    y: 1.4,
+    active: () => state !== null && !state.flags.festival_lantern && itemCount(state, "lanterne_fete") > 0,
+    apply: () => lightFestivalLanternNow(),
+  };
+  spellTargets.push(festivalLanternTarget);
+  registerInteractable({
+    id: "festival_lantern",
+    x: W.FESTIVAL_LANTERN.x,
+    z: W.FESTIVAL_LANTERN.z,
+    range: 2.7,
+    root: festivalLanternRig.group,
+    active: () => state !== null && !state.flags.festival_lantern,
+    label: () =>
+      itemCount(state!, "lanterne_fete") > 0
+        ? "Allumer la grande lanterne (Lueur d'aurore)"
+        : "Grande lanterne (lanterne de la fête requise)",
+    act: () => {
+      if (!state) return;
+      if (itemCount(state, "lanterne_fete") <= 0) {
+        ui.toast("Il vous faut la lanterne de la fête : l'Ancienne Sayuri vous la confie pour la quête « La fête des lanternes ».");
+        return;
+      }
+      castSpellOnTarget(festivalLanternTarget);
+    },
+  });
+
+  const wishLanternRig = buildQuestLantern(W.WISH_LANTERN.x, W.WISH_LANTERN.z);
+  scene.add(wishLanternRig.group);
+  const wishLanternMarker = createMarker();
+  wishLanternMarker.sprite.position.set(0, 2.75, 0);
+  wishLanternRig.group.add(wishLanternMarker.sprite);
+  const wishLanternTarget: SpellTarget = {
+    id: "wish_lantern",
+    spell: "aurore",
+    x: W.WISH_LANTERN.x,
+    z: W.WISH_LANTERN.z,
+    y: 1.4,
+    active: () => state !== null && !state.flags.wish_lantern,
+    apply: () => lightWishLanternNow(),
+  };
+  spellTargets.push(wishLanternTarget);
+  registerInteractable({
+    id: "wish_lantern",
+    x: W.WISH_LANTERN.x,
+    z: W.WISH_LANTERN.z,
+    range: 2.7,
+    root: wishLanternRig.group,
+    active: () => state !== null && !state.flags.wish_lantern,
+    label: () => "Allumer la lanterne du vœu (Lueur d'aurore)",
+    act: () => castSpellOnTarget(wishLanternTarget),
+  });
+
+  // --- Cachettes secretes (Flair du familier, q12 et q14) ---
+  const cacheRigs: CacheRig[] = [];
+  const cacheMarkers: MarkerSprite[] = [];
+  W.CACHES.forEach((def, i) => {
+    const rig = buildCache(def.x, def.z);
+    scene.add(rig.group);
+    cacheRigs.push(rig);
+    const marker = createMarker();
+    marker.sprite.position.set(0, 1.2, 0);
+    rig.group.add(marker.sprite);
+    cacheMarkers.push(marker);
+    registerInteractable({
+      id: `cache_${i}`,
+      x: def.x,
+      z: def.z,
+      range: 2.2,
+      root: rig.group,
+      active: () => state !== null && !state.flags[`cache_${i}`],
+      label: () =>
+        state && hasTalent(state, "flair") ? "Fouiller la cachette (Flair du familier)" : "Cachette secrète (Flair du familier, niveau 3)",
+      act: () => digCache(i),
+    });
+  });
+
   // --- PNJ ---
   const npcs: NpcRuntime[] = [];
   for (const def of W.NPCS) {
@@ -716,8 +993,21 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     for (let i = 0; i < chimeRigs.length; i += 1) chimeRigs[i].setRung(Boolean(state.flags[`chime_${i}`]));
     for (let i = 0; i < flowerRigs.length; i += 1) flowerRigs[i].setBloomed(Boolean(state.flags[`flower_${i}`]));
     for (let i = 0; i < mistRigs.length; i += 1) mistRigs[i].setCleared(Boolean(state.flags[`mist_${i}`]));
+    for (let i = 0; i < frostRigs.length; i += 1) frostRigs[i].setLit(Boolean(state.flags[`frost_${i}`]));
+    for (let i = 0; i < mirrorRigs.length; i += 1) mirrorRigs[i].setLit(Boolean(state.flags[`mirror_${i}`]));
+    for (let i = 0; i < skyRigs.length; i += 1) skyRigs[i].setLit(Boolean(state.flags[`skylantern_${i}`]));
+    for (let i = 0; i < drumRigs.length; i += 1) drumRigs[i].setLit(Boolean(state.flags[`drum_${i}`]));
+    festivalLanternRig.setLit(Boolean(state.flags.festival_lantern));
+    wishLanternRig.setLit(Boolean(state.flags.wish_lantern));
+    for (let i = 0; i < cacheRigs.length; i += 1) cacheRigs[i].setDug(Boolean(state.flags[`cache_${i}`]));
     renardeauRig.group.visible = !state.flags.renardeau_tamed;
     hibouRig.group.visible = !state.flags.hibou_tamed;
+  };
+
+  /** Index de l'etape de dialogue courante d'une quete a etapes (-1 si aucune). */
+  const activeStepIndex = (id: QuestId): number => {
+    if (!state) return -1;
+    return currentQuestStep(state, id)?.index ?? -1;
   };
 
   const syncMarkers = () => {
@@ -766,6 +1056,43 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       renardeauMarker.set(null);
     }
     hibouMarker.set(state.flags.hibou_tamed ? null : state.quests.q9 === "active" ? "target" : "familiar");
+    // --- Nouvelle chaine (q11 a q16) : cibles de l'etape en cours ---
+    const frostStep = state.quests.q11 === "active" && activeStepIndex("q11") === 1;
+    for (let i = 0; i < frostMarkers.length; i += 1) {
+      frostMarkers[i].set(frostStep && !state.flags[`frost_${i}`] ? "target" : null);
+    }
+    const mirrorStep = state.quests.q12 === "active" && activeStepIndex("q12") === 1;
+    for (let i = 0; i < mirrorMarkers.length; i += 1) {
+      mirrorMarkers[i].set(mirrorStep && !state.flags[`mirror_${i}`] ? "target" : null);
+    }
+    const skyAkatsuki = state.quests.q13 === "active" && activeStepIndex("q13") === 2;
+    const skyYukimura = state.quests.q13 === "active" && activeStepIndex("q13") === 3;
+    for (let i = 0; i < skyMarkers.length; i += 1) {
+      const inAkatsuki = i >= 2 && i <= 4;
+      const show = !state.flags[`skylantern_${i}`] && ((skyAkatsuki && inAkatsuki) || (skyYukimura && !inAkatsuki));
+      skyMarkers[i].set(show ? "target" : null);
+    }
+    const drumYukimura = state.quests.q15 === "active" && activeStepIndex("q15") === 0;
+    const drumAkatsuki = state.quests.q15 === "active" && activeStepIndex("q15") === 1;
+    const drumSanctuaire = state.quests.q16 === "active" && activeStepIndex("q16") === 2;
+    for (let i = 0; i < drumMarkers.length; i += 1) {
+      const show =
+        !state.flags[`drum_${i}`] &&
+        ((drumYukimura && i <= 1) || (drumAkatsuki && i >= 2 && i <= 3) || (drumSanctuaire && i >= 4));
+      drumMarkers[i].set(show ? "target" : null);
+    }
+    festivalLanternMarker.set(
+      state.quests.q15 === "active" && activeStepIndex("q15") === 2 && !state.flags.festival_lantern ? "target" : null,
+    );
+    wishLanternMarker.set(
+      state.quests.q16 === "active" && activeStepIndex("q16") === 3 && !state.flags.wish_lantern ? "target" : null,
+    );
+    const cacheGraine = state.quests.q12 === "active" && activeStepIndex("q12") === 3;
+    const cacheTambour = state.quests.q14 === "active" && activeStepIndex("q14") === 3;
+    for (let i = 0; i < cacheMarkers.length; i += 1) {
+      const show = !state.flags[`cache_${i}`] && ((cacheGraine && i === 3) || (cacheTambour && i === 1));
+      cacheMarkers[i].set(show ? "target" : null);
+    }
   };
 
   const familiarPelageColor = (f: Familiar): string => {
@@ -788,6 +1115,12 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       owlFlight = buildOwlFlightRig({ scale: 0.82 });
       rig = owlFlight;
     }
+    // Halo dore de la Benediction du Grand Renard (visible a partir du niveau 10).
+    const halo = createGlowSprite(1.9);
+    halo.material.color.set(GOLD);
+    halo.position.set(0, 0.85, 0);
+    halo.visible = false;
+    rig.group.add(halo);
     // Apparition a cote du joueur, decalee pour ne pas superposer les familiers.
     const idx = familiarRuntimes.size;
     const angle = idx * 2.1 + 0.6;
@@ -801,6 +1134,7 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       uid: f.uid,
       species: f.species,
       rig,
+      halo,
       fox,
       owlFlight,
       x: sx,
@@ -831,6 +1165,7 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     for (const f of active) {
       let rt = familiarRuntimes.get(f.uid);
       if (!rt) rt = createFamiliarRuntime(f);
+      rt.halo.visible = hasTalent(state, "benediction");
       if (rt.fox) {
         rt.fox.setFur(familiarPelageColor(f));
         rt.fox.setBell(state.bellEquipped && state.bellOwned);
@@ -919,9 +1254,10 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
   const gatherHerb = (i: number) => {
     if (!state || state.flags[`herb_${i}`]) return;
     state.flags[`herb_${i}`] = 1;
-    addItem(state, "herbe", 1);
+    const bonus = hasTalent(state, "recolte") ? 1 : 0;
+    addItem(state, "herbe", 1 + bonus);
     herbRigs[i].setAvailable(false);
-    ui.toast("+1 Herbe-lune");
+    ui.toast(`+${1 + bonus} Herbe-lune`);
     notifyReadyQuests(refreshQuests(state));
     refreshAll();
     save();
@@ -1002,9 +1338,10 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
   const gatherTea = (i: number) => {
     if (!state || state.flags[`the_${i}`]) return;
     state.flags[`the_${i}`] = 1;
-    addItem(state, "the", 1);
+    const bonus = hasTalent(state, "recolte") ? 1 : 0;
+    addItem(state, "the", 1 + bonus);
     teaRigs[i].setAvailable(false);
-    ui.toast(`+1 Feuille de thé (${Math.min(TEA_TOTAL, countFlagLocal("the", TEA_TOTAL))}/${TEA_TOTAL})`);
+    ui.toast(`+${1 + bonus} Feuille de thé (${Math.min(TEA_TOTAL, countFlagLocal("the", TEA_TOTAL))}/${TEA_TOTAL})`);
     notifyReadyQuests(refreshQuests(state));
     refreshAll();
     save();
@@ -1047,6 +1384,113 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     state.flags[`mist_${i}`] = 1;
     mistRigs[i].setCleared(true);
     ui.toast(`Nappes de brume dissipées : ${Math.min(MISTS_TOTAL, countFlagLocal("mist", MISTS_TOTAL))}/${MISTS_TOTAL}`);
+    notifyReadyQuests(refreshQuests(state));
+    refreshAll();
+    save();
+  };
+
+  // --- Nouvelle chaine : cristaux de givre, miroirs d'aurore, lanternes celestes, tambours, cachettes ---
+
+  const bloomFrostNow = (i: number) => {
+    if (!state || state.flags[`frost_${i}`]) return;
+    state.flags[`frost_${i}`] = 1;
+    frostRigs[i].setLit(true);
+    const bonus = hasTalent(state, "recolte") ? 1 : 0;
+    addItem(state, "cristal", 1 + bonus);
+    ui.toast(
+      `Cristaux de givre glacés : ${Math.min(FROST_TOTAL, countFlagLocal("frost", FROST_TOTAL))}/${FROST_TOTAL} · +${1 + bonus} Cristal de givre`,
+    );
+    notifyReadyQuests(refreshQuests(state));
+    refreshAll();
+    save();
+  };
+
+  const awakeMirrorNow = (i: number) => {
+    if (!state || state.flags[`mirror_${i}`]) return;
+    state.flags[`mirror_${i}`] = 1;
+    mirrorRigs[i].setLit(true);
+    ui.toast(`Miroirs d'aurore réveillés : ${Math.min(MIRROR_TOTAL, countFlagLocal("mirror", MIRROR_TOTAL))}/${MIRROR_TOTAL}`);
+    notifyReadyQuests(refreshQuests(state));
+    refreshAll();
+    save();
+  };
+
+  const lightSkyLanternNow = (i: number) => {
+    if (!state || state.flags[`skylantern_${i}`]) return;
+    state.flags[`skylantern_${i}`] = 1;
+    skyRigs[i].setLit(true);
+    ui.toast(
+      `Lanternes célestes allumées : ${Math.min(SKY_LANTERNS_TOTAL, countFlagLocal("skylantern", SKY_LANTERNS_TOTAL))}/${SKY_LANTERNS_TOTAL}`,
+    );
+    notifyReadyQuests(refreshQuests(state));
+    refreshAll();
+    save();
+  };
+
+  const beatDrumNow = (i: number) => {
+    if (!state || state.flags[`drum_${i}`]) return;
+    state.flags[`drum_${i}`] = 1;
+    drumRigs[i].setLit(true);
+    ui.toast(
+      `Tambours en fête : ${Math.min(FESTIVAL_DRUMS_TOTAL, countFlagLocal("drum", FESTIVAL_DRUMS_TOTAL))}/${FESTIVAL_DRUMS_TOTAL}`,
+    );
+    notifyReadyQuests(refreshQuests(state));
+    refreshAll();
+    save();
+  };
+
+  const lightFestivalLanternNow = () => {
+    if (!state || state.flags.festival_lantern) return;
+    if (!removeItem(state, "lanterne_fete", 1)) return;
+    state.flags.festival_lantern = 1;
+    festivalLanternRig.setLit(true);
+    ui.toast("La grande lanterne de la fête brille sur la place !");
+    notifyReadyQuests(refreshQuests(state));
+    refreshAll();
+    save();
+  };
+
+  const lightWishLanternNow = () => {
+    if (!state || state.flags.wish_lantern) return;
+    state.flags.wish_lantern = 1;
+    wishLanternRig.setLit(true);
+    ui.toast("La lanterne du vœu s'allume près du sanctuaire.");
+    notifyReadyQuests(refreshQuests(state));
+    refreshAll();
+    save();
+  };
+
+  /** Fouille une cachette (Flair du familier, niveau 3) : recompense propre a chaque cachette. */
+  const digCache = (i: number) => {
+    if (!state) return;
+    const def = W.CACHES[i];
+    if (!def || state.flags[`cache_${i}`]) return;
+    if (!hasTalent(state, "flair")) {
+      ui.toast("Le Flair du familier s'éveille au niveau 3 : votre familier pourra alors renifler les cachettes.");
+      return;
+    }
+    if (activeFamiliars(state).length === 0) {
+      ui.toast("Il vous faut un familier actif pour fouiller une cachette.");
+      return;
+    }
+    state.flags[`cache_${i}`] = 1;
+    cacheRigs[i].setDug(true);
+    const bonus = hasTalent(state, "grand_flair") ? 1 : 0;
+    let msg = "Cachette fouillée : ";
+    if (def.reward === "tambour") {
+      addItem(state, "tambour", 1);
+      msg += "le Tambour d'or !";
+    } else if (def.reward === "cristal") {
+      addItem(state, "cristal", 1 + bonus);
+      msg += `+${1 + bonus} Cristal de givre`;
+    } else if (def.reward === "graine") {
+      addItem(state, "graine", 1);
+      msg += "une Graine d'aurore !";
+    } else {
+      addItem(state, "baie", 2 + bonus);
+      msg += `+${2 + bonus} Baies de renard`;
+    }
+    ui.toast(msg);
     notifyReadyQuests(refreshQuests(state));
     refreshAll();
     save();
@@ -1104,20 +1548,46 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     if (!state) return false;
     if (spell === "feu") return state.quests.q1 === "active" || state.quests.q10 === "active";
     if (spell === "souffle") return state.quests.q6 === "active" || state.quests.q8 === "active";
-    return state.quests.q7 === "active";
+    if (spell === "lueur") return state.quests.q7 === "active";
+    if (spell === "givre") return state.quests.q11 === "active" && activeStepIndex("q11") === 1;
+    if (spell === "eclat") return state.quests.q12 === "active" && activeStepIndex("q12") === 1;
+    if (spell === "aurore") {
+      return (
+        (state.quests.q13 === "active" && (activeStepIndex("q13") === 2 || activeStepIndex("q13") === 3)) ||
+        (state.quests.q15 === "active" && activeStepIndex("q15") === 2) ||
+        (state.quests.q16 === "active" && activeStepIndex("q16") === 3)
+      );
+    }
+    return (
+      (state.quests.q15 === "active" && (activeStepIndex("q15") === 0 || activeStepIndex("q15") === 1)) ||
+      (state.quests.q16 === "active" && activeStepIndex("q16") === 2)
+    );
+  };
+
+  /** Recharge d'un sort : reduite d'un quart par la Benediction du Grand Renard (niveau 10). */
+  const spellCooldownDuration = (): number =>
+    SPELL_COOLDOWN * (state && hasTalent(state, "benediction") ? BENEDICTION_RECHARGE : 1);
+
+  const lockedSpellToast = (spell: SpellId) => {
+    const info = SPELL_INFO[spell];
+    ui.toast(`Sort « ${info.name} » verrouillé : il se débloque au niveau ${SPELL_UNLOCK[spell]}.`);
   };
 
   const castSpellOnTarget = (target: SpellTarget | undefined) => {
     if (!state || !playerRig || !target) return;
     if (mode !== "playing" || ui.anyOverlayOpen()) return;
+    if (!hasSpell(state, target.spell)) {
+      lockedSpellToast(target.spell);
+      return;
+    }
     if (spellCooldowns[target.spell] > 0 || !target.active()) return;
-    spellCooldowns[target.spell] = SPELL_COOLDOWN;
+    spellCooldowns[target.spell] = spellCooldownDuration();
     const from = new THREE.Vector3(state.player.x, W.groundHeight(state.player.x, state.player.z) + 1.3, state.player.z);
     const to = new THREE.Vector3(target.x, target.y, target.z);
     const dur = Math.max(0.18, Math.hypot(to.x - from.x, to.z - from.z) / 13);
     const color = SPELL_ORB_COLOR[target.spell];
-    if (target.spell === "souffle") {
-      // Trois orbes rapprochees : le souffle arrive par vagues.
+    if (target.spell === "souffle" || target.spell === "melodie") {
+      // Trois orbes rapprochees : le souffle ou la melodie arrivent par vagues.
       spawnOrb(from, to, dur, color, 1.55, 0, () => undefined);
       spawnOrb(from, to, dur, color, 1.55, 0.08, () => undefined);
       spawnOrb(from, to, dur, color, 1.55, 0.16, () => target.apply());
@@ -1129,6 +1599,10 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
 
   const castSpell = (spell: SpellId = "feu") => {
     if (!state || mode !== "playing" || ui.anyOverlayOpen()) return;
+    if (!hasSpell(state, spell)) {
+      lockedSpellToast(spell);
+      return;
+    }
     if (spellCooldowns[spell] > 0) return;
     const target = spellTargetFor(spell, SPELL_RANGE);
     if (target) {
@@ -1136,13 +1610,13 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       return;
     }
     // Effet libre pour le plaisir (aucune cible a portee) : pas de message sauf quete en cours.
-    spellCooldowns[spell] = SPELL_COOLDOWN;
+    spellCooldowns[spell] = spellCooldownDuration();
     const from = new THREE.Vector3(state.player.x, W.groundHeight(state.player.x, state.player.z) + 1.2, state.player.z);
     const dirX = Math.sin(playerFacing);
     const dirZ = Math.cos(playerFacing);
     const to = new THREE.Vector3(from.x + dirX * 3.2, 1.1, from.z + dirZ * 3.2);
     const color = SPELL_ORB_COLOR[spell];
-    if (spell === "souffle") {
+    if (spell === "souffle" || spell === "melodie") {
       spawnOrb(from, to, 0.42, color, 1.45, 0, () => undefined);
       spawnOrb(from, to, 0.42, color, 1.45, 0.08, () => undefined);
       spawnOrb(from, to, 0.42, color, 1.45, 0.16, () => undefined);
@@ -1153,11 +1627,12 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     refreshAll();
   };
 
-  /** Etat des trois boutons de sorts : disponible et cible a portee. */
+  /** Etat des boutons de sorts : disponible et cible a portee. */
   const spellStates = (): Record<SpellId, { ready: boolean; target: boolean }> => {
     const out = {} as Record<SpellId, { ready: boolean; target: boolean }>;
     for (const id of SPELL_IDS) {
-      out[id] = { ready: spellCooldowns[id] <= 0, target: spellTargetFor(id, SPELL_RANGE) !== null };
+      const unlocked = state !== null && hasSpell(state, id);
+      out[id] = { ready: unlocked && spellCooldowns[id] <= 0, target: unlocked && spellTargetFor(id, SPELL_RANGE) !== null };
     }
     return out;
   };
@@ -1179,6 +1654,35 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     return best;
   };
 
+  const familiarCooldownDuration = (): number => {
+    if (!state) return FAMILIAR_COOLDOWN;
+    let cd = state.bellEquipped && state.bellOwned ? FAMILIAR_COOLDOWN_BELL : FAMILIAR_COOLDOWN;
+    if (hasTalent(state, "elan")) cd *= ELAN_RECHARGE;
+    if (hasTalent(state, "benediction")) cd *= BENEDICTION_RECHARGE;
+    return cd;
+  };
+
+  /** Cachette non fouillee la plus proche a portee du Flair (ou -1). */
+  const nearestDiggableCache = (range: number): number => {
+    if (!state) return -1;
+    const px = state.player.x;
+    const pz = state.player.z;
+    let best = -1;
+    let bestDist = range;
+    for (let i = 0; i < W.CACHES.length; i += 1) {
+      if (state.flags[`cache_${i}`]) continue;
+      const d = Math.hypot(W.CACHES[i].x - px, W.CACHES[i].z - pz);
+      if (d < bestDist) {
+        bestDist = d;
+        best = i;
+      }
+    }
+    return best;
+  };
+
+  const familiarCacheRange = (): number =>
+    FAMILIAR_CACHE_RANGE + (state && hasTalent(state, "grand_flair") ? FAMILIAR_CACHE_RANGE_BONUS : 0);
+
   const castFamiliarAtBrazier = (i: number) => {
     if (!state || !playerRig) return;
     if (state.flags[`brazier_${i}`]) return;
@@ -1190,7 +1694,7 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     if (familiarCooldown > 0) return;
     const rt = familiarRuntimes.get(active[0].uid);
     if (!rt) return;
-    famCooldownMax = state.bellEquipped && state.bellOwned ? FAMILIAR_COOLDOWN_BELL : FAMILIAR_COOLDOWN;
+    famCooldownMax = familiarCooldownDuration();
     familiarCooldown = famCooldownMax;
     const pos = W.BRAZIERS[i];
     // Le feu-follet part du familier : au-dessus de sa tete si c'est le hibou (en vol ou pose).
@@ -1215,9 +1719,34 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       castFamiliarAtBrazier(target);
       return;
     }
+    // Flair du familier (niveau 3) : renifle et fouille la cachette la plus proche.
+    if (hasTalent(state, "flair")) {
+      const cache = nearestDiggableCache(familiarCacheRange());
+      if (cache >= 0) {
+        const rt = familiarRuntimes.get(active[0].uid);
+        if (rt) {
+          famCooldownMax = familiarCooldownDuration();
+          familiarCooldown = famCooldownMax;
+          const pos = W.CACHES[cache];
+          const from = new THREE.Vector3(rt.x, rt.rig.group.position.y + (rt.owlFlight ? 0.45 : 0.7), rt.z);
+          const to = new THREE.Vector3(pos.x, 0.5, pos.z);
+          const dur = Math.max(0.22, Math.hypot(to.x - from.x, to.z - from.z) / 12);
+          rt.hop = 0.5;
+          spawnOrb(from, to, dur, SPELL_ORB_COLOR.feu, 1.2, 0, () => digCache(cache));
+          refreshAll();
+          return;
+        }
+      }
+    }
     const rt = familiarRuntimes.get(active[0].uid);
     if (rt) rt.hop = 0.5;
-    ui.toast(state.quests.q4 === "active" ? "Approchez-vous d'un brasero éteint du sanctuaire." : "Votre familier pétille de joie !");
+    if (state.quests.q4 === "active") {
+      ui.toast("Approchez-vous d'un brasero éteint du sanctuaire.");
+    } else if (hasTalent(state, "flair") && nearestDiggableCache(familiarCacheRange() + 4) >= 0) {
+      ui.toast("Une piste ? Approchez-vous encore de la cachette pour que le familier la renifle.");
+    } else {
+      ui.toast("Votre familier pétille de joie !");
+    }
   };
 
   // --- Interactions ---
@@ -1397,9 +1926,42 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
       switch (action.type) {
         case "accept": {
           if (acceptQuest(state, action.quest)) {
-            ui.toast(`Quête acceptée : « ${QUESTS[action.quest].title} »`);
+            const def = QUESTS[action.quest];
+            ui.toast(`Quête acceptée : « ${def.title} »`);
+            if (def.gives && def.gives.length) {
+              const gifts = def.gives.map((g) => `${g.count} ${ITEMS[g.id].name}`).join(", ");
+              window.setTimeout(() => ui.toast(`Reçu : ${gifts}.`), 700);
+            }
+            if (action.quest === "q11" && revealZone("yukimura")) {
+              ui.banner(
+                "Zone révélée",
+                "Yukimura, le village sous la neige, sort de la brume au nord des sources du Grand Renard.",
+                4600,
+              );
+            }
+            if (action.quest === "q12" && revealZone("akatsuki")) {
+              ui.banner(
+                "Zone révélée",
+                "Akatsuki, le village des lanternes, sort de la brume à l'est de la colline aux carillons.",
+                4600,
+              );
+            }
             refreshAll();
             save();
+          }
+          break;
+        }
+        case "story": {
+          if (storyAdvance(state, action.quest, action.step)) {
+            const def = QUESTS[action.quest];
+            refreshAll();
+            save();
+            const cur = currentQuestStep(state, action.quest);
+            if (cur && !cur.step.npc) {
+              // Etape robotique franchie (recolte, retour, etc.) : on dit quoi faire ensuite.
+              ui.toast(`Étape accomplie : « ${def.title} »`);
+            }
+            notifyReadyQuests(refreshQuests(state));
           }
           break;
         }
@@ -1410,7 +1972,18 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
             const bonus = reward.items.length ? ` · +${reward.items.map((it) => `${it.count} ${ITEMS[it.id].name}`).join(", ")}` : "";
             ui.banner("Quête terminée !", `« ${def.title} » · +${reward.kobans} kobans · +${reward.xp} XP${bonus}`, 4200);
             if (reward.leveledUp) {
-              window.setTimeout(() => ui.toast(`Niveau ${reward.newLevel} atteint !`), 900);
+              const lines = reward.newUnlocks.map((p) => `${p.glyph} ${p.name} — ${p.desc}`);
+              const detail = lines.length
+                ? lines.join(" · ")
+                : `Vous atteignez le niveau ${reward.newLevel}.`;
+              window.setTimeout(
+                () => ui.banner(`Niveau ${reward.newLevel} atteint !`, detail, 6200),
+                4600,
+              );
+            }
+            for (const opened of reward.openedQuests) {
+              const qdef = QUESTS[opened];
+              window.setTimeout(() => ui.toast(`Nouvelle quête disponible : « ${qdef.title} »${qdef.giverName ? ` (${qdef.giverName})` : ""}`), 900);
             }
             if (action.quest === "q4") {
               window.setTimeout(
@@ -1420,7 +1993,18 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
                     "De nouvelles routes s'ouvrent : le verger à l'ouest, le bocage à l'est, la colline aux carillons et les sources du Grand Renard.",
                     5600,
                   ),
-                4700,
+                7600,
+              );
+            }
+            if (action.quest === "q12") {
+              window.setTimeout(
+                () =>
+                  ui.banner(
+                    "Le sablier a parlé",
+                    "Le sable de givre indique le chemin d'Akatsuki, à l'est de la colline aux carillons.",
+                    5200,
+                  ),
+                7600,
               );
             }
             if (QUEST_ORDER.every((id) => state!.quests[id] === "done")) {
@@ -1428,10 +2012,10 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
                 () =>
                   ui.banner(
                     "Aventure terminée !",
-                    "Toutes les quêtes de Vicus Kitsune sont accomplies. Vous pouvez continuer à explorer librement.",
+                    "Toutes les quêtes de Vicus Kitsune, de Yukimura et d'Akatsuki sont accomplies. Vous pouvez continuer à explorer librement.",
                     5600,
                   ),
-                4700,
+                7600,
               );
             }
             refreshAll();
@@ -1469,6 +2053,10 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
           // Le panneau remplace le dialogue : on ferme proprement (sinon un dialogue
           // reste affiche sous le panneau sans gestionnaire actif).
           const kind = action.type === "open_shop" ? "shop" : "animalerie";
+          if (action.type === "open_shop") {
+            clearTrial();
+            currentShop = action.shop ?? "kenta";
+          }
           ui.closeDialog();
           dialogNode = null;
           dialogNpcId = null;
@@ -1506,6 +2094,104 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     }
     refreshAll();
     save();
+  };
+
+  // --- Vetements : essayage avant achat, achat, garde-robe ---
+  const getShop = (): ShopId => currentShop;
+  const getTrial = (): ClothingId | null => trialId;
+
+  /** Apparence montree en jeu et dans les portraits : tenue portee + essai en cours. */
+  const effectiveCharacter = (): CharacterInfo | null => {
+    if (!state) return null;
+    if (!trialId) return state.character;
+    return applyLookToCharacter(state.character, withClothing(lookOfCharacter(state.character), trialId));
+  };
+
+  const rebuildPlayerRig = () => {
+    if (!state) return;
+    const char = effectiveCharacter();
+    if (!char) return;
+    if (playerRig) scene.remove(playerRig.group);
+    playerRig = buildPlayerRig(char);
+    playerRig.group.position.set(state.player.x, W.groundHeight(state.player.x, state.player.z), state.player.z);
+    playerRig.group.rotation.y = playerFacing;
+    scene.add(playerRig.group);
+  };
+
+  const clearTrial = () => {
+    if (trialId === null) return;
+    trialId = null;
+    rebuildPlayerRig();
+  };
+
+  const tryClothing = (id: ClothingId) => {
+    if (!state || ownsClothing(state, id)) return;
+    const def = CLOTHING[id];
+    if (state.level < def.minLevel) {
+      ui.toast(`${def.name} : niveau ${def.minLevel} requis pour l'essayer.`);
+      return;
+    }
+    trialId = trialId === id ? null : id;
+    rebuildPlayerRig();
+    refreshAll();
+  };
+
+  const stopTrial = () => {
+    if (trialId === null) return;
+    clearTrial();
+    refreshAll();
+  };
+
+  const buyClothingNow = (id: ClothingId) => {
+    if (!state) return;
+    const def = CLOTHING[id];
+    if (ownsClothing(state, id)) return;
+    if (state.level < def.minLevel) {
+      ui.toast(`Niveau ${def.minLevel} requis pour acheter « ${def.name} ».`);
+      return;
+    }
+    if (state.kobans < def.price) {
+      ui.toast(`Il manque ${def.price - state.kobans} koban(s) pour « ${def.name} ».`);
+      return;
+    }
+    if (buyClothingState(state, id)) {
+      // L'essai se termine par le port du vetement achete ; la garde-robe permet d'en changer.
+      trialId = null;
+      equipClothingState(state, id);
+      rebuildPlayerRig();
+      ui.toast(`Acheté et porté : ${def.name} (${def.price} kobans).`);
+      refreshAll();
+      save();
+    }
+  };
+
+  const equipClothingNow = (id: ClothingId) => {
+    if (!state) return;
+    if (!equipClothingState(state, id)) return;
+    if (trialId === id) trialId = null;
+    rebuildPlayerRig();
+    ui.toast(`${CLOTHING[id].name} porté.`);
+    refreshAll();
+    save();
+  };
+
+  const restoreOriginLookNow = () => {
+    if (!state) return;
+    restoreOriginLookState(state);
+    trialId = null;
+    rebuildPlayerRig();
+    ui.toast("Tenue d'origine portée.");
+    refreshAll();
+    save();
+  };
+
+  /** Quitter la boutique (ou changer de panneau) annule l'essai en cours. */
+  const panelChanged = (kind: PanelKind | null) => {
+    if (kind === "shop" || kind === "bag" || kind === "dressing") {
+      if (kind === "shop") clearTrial();
+      return;
+    }
+    if (trialId !== null) clearTrial();
   };
 
   // --- Demarrage / reprise ---
@@ -1597,10 +2283,15 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     if (controls.consumePress("KeyF")) castSpell("feu");
     if (controls.consumePress("KeyG")) castSpell("souffle");
     if (controls.consumePress("KeyH")) castSpell("lueur");
+    if (controls.consumePress("KeyT")) castSpell("givre");
+    if (controls.consumePress("KeyY")) castSpell("eclat");
+    if (controls.consumePress("KeyU")) castSpell("aurore");
+    if (controls.consumePress("KeyB")) castSpell("melodie");
     if (controls.consumePress("KeyR")) familiarAbility();
     if (controls.consumePress("KeyJ")) ui.openPanel("journal");
     if (controls.consumePress("KeyI")) ui.openPanel("bag");
     if (controls.consumePress("KeyC")) ui.openPanel("familiars");
+    if (controls.consumePress("KeyO")) ui.openPanel("dressing");
     if (controls.consumePress("KeyP")) ui.openPanel("settings");
     if (controls.consumePress("KeyQ")) cameraRig.rotate(-1);
     if (controls.consumePress("KeyE")) cameraRig.rotate(1);
@@ -1678,7 +2369,7 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
 
     // Pas borne par la distance restante : sur une image lente (dt eleve), le personnage s'arrete
     // sur sa cible au lieu de la depasser puis de repartir en sens inverse image apres image.
-    const step = Math.min(remaining, PLAYER_SPEED * dt);
+    const step = Math.min(remaining, PLAYER_SPEED * (hasTalent(state, "elan") ? ELAN_SPEED : 1) * dt);
     const sx = dirX * step;
     const sz = dirZ * step;
     const nx = px + sx;
@@ -1906,6 +2597,13 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     for (const m of chimeMarkers) m.sprite.position.y = 2.65 + bob;
     for (const m of flowerMarkers) m.sprite.position.y = 1.15 + bob * 0.6;
     for (const m of mistMarkers) m.sprite.position.y = 2.1 + bob;
+    for (const m of frostMarkers) m.sprite.position.y = 2.0 + bob;
+    for (const m of mirrorMarkers) m.sprite.position.y = 2.15 + bob;
+    for (const m of skyMarkers) m.sprite.position.y = 2.45 + bob;
+    for (const m of drumMarkers) m.sprite.position.y = 2.05 + bob;
+    for (const m of cacheMarkers) m.sprite.position.y = 1.2 + bob * 0.6;
+    festivalLanternMarker.sprite.position.y = 2.75 + bob;
+    wishLanternMarker.sprite.position.y = 2.75 + bob;
     renardeauMarker.sprite.position.y = 1.75 + bob * 0.6;
     hibouMarker.sprite.position.y = 1.2 + bob * 0.6;
     if (destMarker.sprite.visible) {
@@ -1928,6 +2626,23 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     }
     for (let i = 0; i < flowerRigs.length; i += 1) {
       if (flowerRigs[i].glow.visible) flowerRigs[i].glow.scale.setScalar(1.8 * glowPulse);
+    }
+    for (let i = 0; i < frostRigs.length; i += 1) {
+      if (frostRigs[i].glow.visible) frostRigs[i].glow.scale.setScalar(1.9 * glowPulse);
+    }
+    for (let i = 0; i < mirrorRigs.length; i += 1) {
+      if (mirrorRigs[i].glow.visible) mirrorRigs[i].glow.scale.setScalar(2.0 * glowPulse);
+    }
+    for (let i = 0; i < skyRigs.length; i += 1) {
+      if (skyRigs[i].glow.visible) skyRigs[i].glow.scale.setScalar(2.1 * glowPulse);
+    }
+    for (let i = 0; i < drumRigs.length; i += 1) {
+      if (drumRigs[i].glow.visible) drumRigs[i].glow.scale.setScalar(2.0 * glowPulse);
+    }
+    if (festivalLanternRig.glow.visible) festivalLanternRig.glow.scale.setScalar(2.2 * glowPulse);
+    if (wishLanternRig.glow.visible) wishLanternRig.glow.scale.setScalar(2.2 * glowPulse);
+    for (const rt of familiarRuntimes.values()) {
+      if (rt.halo.visible) rt.halo.scale.setScalar(1.9 * glowPulse);
     }
     void dt;
   };
@@ -1966,6 +2681,23 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     }
     for (let i = 0; i < mistRigs.length; i += 1) {
       mistRigs[i].group.visible = isInView(W.MISTS[i].x, W.MISTS[i].z) && !state.flags[`mist_${i}`];
+    }
+    for (let i = 0; i < frostRigs.length; i += 1) {
+      frostRigs[i].group.visible = isInView(W.FROST_CRYSTALS[i].x, W.FROST_CRYSTALS[i].z);
+    }
+    for (let i = 0; i < mirrorRigs.length; i += 1) {
+      mirrorRigs[i].group.visible = isInView(W.MIRROR_STONES[i].x, W.MIRROR_STONES[i].z);
+    }
+    for (let i = 0; i < skyRigs.length; i += 1) {
+      skyRigs[i].group.visible = isInView(W.SKY_LANTERNS[i].x, W.SKY_LANTERNS[i].z);
+    }
+    for (let i = 0; i < drumRigs.length; i += 1) {
+      drumRigs[i].group.visible = isInView(W.FESTIVAL_DRUMS[i].x, W.FESTIVAL_DRUMS[i].z);
+    }
+    festivalLanternRig.group.visible = isInView(W.FESTIVAL_LANTERN.x, W.FESTIVAL_LANTERN.z);
+    wishLanternRig.group.visible = isInView(W.WISH_LANTERN.x, W.WISH_LANTERN.z);
+    for (let i = 0; i < cacheRigs.length; i += 1) {
+      cacheRigs[i].group.visible = isInView(W.CACHES[i].x, W.CACHES[i].z);
     }
     renardeauRig.group.visible = isInView(W.RENARDEAU_SPOT.x, W.RENARDEAU_SPOT.z) && !state.flags.renardeau_tamed;
     hibouRig.group.visible = isInView(W.HIBOU_SPOT.x, W.HIBOU_SPOT.z) && !state.flags.hibou_tamed;
@@ -2019,6 +2751,29 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     for (let i = 0; i < W.SOURCE_LANTERNS.length; i += 1) {
       addTarget(q.q10 === "active" && !s.flags[`slantern_${i}`], W.SOURCE_LANTERNS[i].x, W.SOURCE_LANTERNS[i].z);
     }
+    for (let i = 0; i < W.FROST_CRYSTALS.length; i += 1) {
+      addTarget(q.q11 === "active" && activeStepIndex("q11") === 1 && !s.flags[`frost_${i}`], W.FROST_CRYSTALS[i].x, W.FROST_CRYSTALS[i].z);
+    }
+    for (let i = 0; i < W.MIRROR_STONES.length; i += 1) {
+      addTarget(q.q12 === "active" && activeStepIndex("q12") === 1 && !s.flags[`mirror_${i}`], W.MIRROR_STONES[i].x, W.MIRROR_STONES[i].z);
+    }
+    const skyAkatsuki = q.q13 === "active" && activeStepIndex("q13") === 2;
+    const skyYukimura = q.q13 === "active" && activeStepIndex("q13") === 3;
+    for (let i = 0; i < W.SKY_LANTERNS.length; i += 1) {
+      const on = (skyAkatsuki && i >= 2) || (skyYukimura && i <= 1);
+      addTarget(on && !s.flags[`skylantern_${i}`], W.SKY_LANTERNS[i].x, W.SKY_LANTERNS[i].z);
+    }
+    const drumYukimura = q.q15 === "active" && activeStepIndex("q15") === 0;
+    const drumAkatsuki = q.q15 === "active" && activeStepIndex("q15") === 1;
+    const drumSanctuaire = q.q16 === "active" && activeStepIndex("q16") === 2;
+    for (let i = 0; i < W.FESTIVAL_DRUMS.length; i += 1) {
+      const on = (drumYukimura && i <= 1) || (drumAkatsuki && (i === 2 || i === 3)) || (drumSanctuaire && i >= 4);
+      addTarget(on && !s.flags[`drum_${i}`], W.FESTIVAL_DRUMS[i].x, W.FESTIVAL_DRUMS[i].z);
+    }
+    addTarget(q.q15 === "active" && activeStepIndex("q15") === 2 && !s.flags.festival_lantern, W.FESTIVAL_LANTERN.x, W.FESTIVAL_LANTERN.z);
+    addTarget(q.q16 === "active" && activeStepIndex("q16") === 3 && !s.flags.wish_lantern, W.WISH_LANTERN.x, W.WISH_LANTERN.z);
+    addTarget(q.q12 === "active" && activeStepIndex("q12") === 3 && !s.flags.cache_3, W.CACHES[3].x, W.CACHES[3].z);
+    addTarget(q.q14 === "active" && activeStepIndex("q14") === 3 && !s.flags.cache_1, W.CACHES[1].x, W.CACHES[1].z);
     addTarget(q.q3 === "active" && !s.flags.renardeau_tamed, W.RENARDEAU_SPOT.x, W.RENARDEAU_SPOT.z);
     addTarget(q.q9 === "active" && !s.flags.hibou_tamed, W.HIBOU_SPOT.x, W.HIBOU_SPOT.z);
     // PNJ marqueurs hors de portee de vue : repere sur le lieu de l'objectif (sans pictogramme PNJ),
@@ -2259,7 +3014,8 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     tiltPreview: (delta) => tiltPreview(delta),
     attachBagPortrait: (host) => {
       if (!state || mode !== "playing") return;
-      bagPortrait.mount(host, state.character);
+      const char = effectiveCharacter();
+      if (char) bagPortrait.mount(host, char);
     },
     startGame: (char) => startNewGame(char),
     continueGame: () => continueSavedGame(),
@@ -2271,6 +3027,14 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     recenterCamera: () => recenterView(),
     dialogOption: (index) => handleDialogOption(index),
     buyItem: (kind) => buyItem(kind),
+    getShop: () => getShop(),
+    getTrial: () => getTrial(),
+    tryClothing: (id) => tryClothing(id),
+    stopTrial: () => stopTrial(),
+    buyClothing: (id) => buyClothingNow(id),
+    equipClothing: (id) => equipClothingNow(id),
+    restoreOriginLook: () => restoreOriginLookNow(),
+    panelChanged: (kind) => panelChanged(kind),
     toggleFamiliar: (uid) => {
       if (!state) return;
       const f = state.familiars.find((x) => x.uid === uid);
@@ -2316,11 +3080,8 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     wearOutfit: (look: OutfitLook) => {
       if (!state || mode !== "playing") return;
       state.character = applyLookToCharacter(state.character, look);
-      if (playerRig) scene.remove(playerRig.group);
-      playerRig = buildPlayerRig(state.character);
-      playerRig.group.position.set(state.player.x, W.groundHeight(state.player.x, state.player.z), state.player.z);
-      playerRig.group.rotation.y = playerFacing;
-      scene.add(playerRig.group);
+      trialId = null;
+      rebuildPlayerRig();
       ui.toast("Tenue portée !");
       refreshAll();
       save();
@@ -2345,7 +3106,9 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     getFamiliarAbility: () => ({
       has: state !== null && activeFamiliars(state).length > 0,
       cooldownRatio: familiarCooldown > 0 ? familiarCooldown / Math.max(0.01, famCooldownMax) : 0,
-      target: nearestUnlitBrazier(FAMILIAR_RANGE) >= 0,
+      target:
+        nearestUnlitBrazier(FAMILIAR_RANGE) >= 0 ||
+        (state !== null && hasTalent(state, "flair") && nearestDiggableCache(familiarCacheRange()) >= 0),
     }),
   });
 
@@ -2403,6 +3166,24 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     castSpell: (spell: SpellId = "feu") => castSpell(spell),
     spellStates: () => spellStates(),
     familiarAbility,
+    // Dialogues : noeud courant et choix (pour les parcours automatises).
+    dialog: () =>
+      dialogNode
+        ? {
+            speakerId: dialogNode.speakerId,
+            text: dialogNode.text,
+            options: dialogNode.options.map((o) => ({ label: o.label, action: o.action?.type ?? null })),
+          }
+        : null,
+    openDialogForNpc: (npcId: string) => openDialogForNpc(npcId),
+    chooseDialog: (index: number) => handleDialogOption(index),
+    // Boutique et garde-robe : boutique ouverte, article en cours d'essai.
+    shop: () => currentShop,
+    trial: () => trialId,
+    effectiveLook: () => {
+      const c = effectiveCharacter();
+      return c ? `${c.hat}|${c.outfit}|${c.accessory}` : null;
+    },
     cameraRig,
     ui,
     // Vue : portee, deplacement du fond, masque d'exploration, visibilite des objets dynamiques.

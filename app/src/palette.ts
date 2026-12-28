@@ -145,6 +145,28 @@ export const FLOWER_GOLD = "#ffe07a";
 export const FLOWER_PINK = "#f7c4e6";
 export const STEM = "#9ccfa0";
 
+// --- Nouveaux villages (Yukimura au nord, Akatsuki a l'est) et leurs objets --------------
+export const FROST_CORE = "#f2fbff";
+export const FROST_EDGE = "#b9dcf7";
+export const FROST_BASE = "#8fbde0";
+export const MIRROR_STONE = "#d9d2f0";
+export const MIRROR_FACE = "#f6f2ff";
+export const MIRROR_GLOW = "#fff3c9";
+export const SKY_LANTERN_PAPER = "#fde7c8";
+export const SKY_LANTERN_GLOW = "#ffe9a8";
+export const SKY_LANTERN_TRIM = "#fa8d99";
+export const DRUM_BODY = "#e8b98c";
+export const DRUM_SKIN = "#fff3d9";
+export const DRUM_RIM = "#c98f6a";
+export const DRUM_RIB = "#fa8d99";
+export const CACHE_RIBBON = "#f5a18f";
+export const ITEM_CRISTAL = "#bfe6ff";
+export const ITEM_GRAINE = "#ffdca8";
+export const ITEM_TAMBOUR = "#ffe08a";
+export const ITEM_LETTRE = "#fff0d2";
+export const ITEM_SABLIER = "#d6e9ff";
+export const ITEM_LANTERNE_FETE = "#ffe9a8";
+
 // --- Familiers ------------------------------------------------------------------------
 export const RENARDEAU_ROUX = FUR_ROUX;
 export const RENARDEAU_ARGENTE = FUR_ARGENTE;

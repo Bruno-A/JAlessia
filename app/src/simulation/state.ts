@@ -6,10 +6,11 @@
 import {
   FUR_ROUX, FUR_ARGENTE, FUR_AMBRE, FUR_NUIT, ROBE_CORAIL, ROBE_INDIGO, ROBE_PRUNE, ROBE_MOUSSE, SASH_GOLD,
   SASH_CREAM, SASH_ROSE, ROBE_TEAL, HIBOU_OCRE, HIBOU_NEIGE, HIBOU_NUIT, ITEM_BAIE, ITEM_HERBE, ITEM_THE, INK,
+  ITEM_CRISTAL, ITEM_GRAINE, ITEM_TAMBOUR, ITEM_LETTRE, ITEM_SABLIER, ITEM_LANTERNE_FETE,
 } from "../palette";
 import { createExploredGrid, encodeExplored, exploredGridFrom } from "./exploration";
 
-export type ItemId = "baie" | "herbe" | "the";
+export type ItemId = "baie" | "herbe" | "the" | "cristal" | "graine" | "tambour" | "lettre" | "sablier" | "lanterne_fete";
 
 export interface ItemDef {
   name: string;
@@ -22,10 +23,29 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   baie: { name: "Baie de renard", desc: "Une baie sucrée qui amadoue les familiers.", color: ITEM_BAIE, glyph: "●" },
   herbe: { name: "Herbe-lune", desc: "Plante lunaire du Bois du Grand Renard.", color: ITEM_HERBE, glyph: "✿" },
   the: { name: "Feuille de thé", desc: "Une jeune feuille parfumée cueillie sur les théiers du verger.", color: ITEM_THE, glyph: "❧" },
+  cristal: { name: "Cristal de givre", desc: "Un éclat de glace bleutée, cueilli sur les cristaux de Yukimura.", color: ITEM_CRISTAL, glyph: "❄" },
+  graine: { name: "Graine d'aurore", desc: "Une graine lumineuse trouvée dans une cachette, près d'Akatsuki.", color: ITEM_GRAINE, glyph: "✧" },
+  tambour: { name: "Tambour d'or", desc: "Le petit tambour sacré de Yukimura, caché au pied de l'arbre sacré.", color: ITEM_TAMBOUR, glyph: "◎" },
+  lettre: { name: "Lettre pour Yukimura", desc: "Une lettre scellée de l'Ancienne Sayuri pour l'Ancienne Yukino.", color: ITEM_LETTRE, glyph: "✉" },
+  sablier: { name: "Sablier de givre", desc: "Un sablier glacé confié par Yukino pour l'Ancienne Hoshi.", color: ITEM_SABLIER, glyph: "◈" },
+  lanterne_fete: { name: "Lanterne de la fête", desc: "La grande lanterne que Sayuri veut allumer sur la place du village.", color: ITEM_LANTERNE_FETE, glyph: "✺" },
 };
 
-export type QuestId = "q1" | "q2" | "q3" | "q4" | "q5" | "q6" | "q7" | "q8" | "q9" | "q10";
+export type QuestId = "q1" | "q2" | "q3" | "q4" | "q5" | "q6" | "q7" | "q8" | "q9" | "q10" | "q11" | "q12" | "q13" | "q14" | "q15" | "q16";
 export type QuestStatus = "locked" | "available" | "active" | "ready" | "done";
+
+/** Etape d'une quete a etapes (q11 et suivantes) : dialogue a un PNJ ou validation automatique. */
+export interface QuestStepDef {
+  text: string;
+  /** Etape automatique : franchie des que `auto` est vrai (cibles allumees, cachette fouillee...). */
+  auto?: (state: GameState) => boolean;
+  /** PNJ a qui parler pour cette etape (action de dialogue « story »). */
+  npc?: string;
+  /** Objets remis au PNJ (retires du sac). */
+  consume?: { id: ItemId; count: number }[];
+  /** Progression chiffree affichee sur l'objectif (badge « x/y »). */
+  progress?: (state: GameState) => { current: number; total: number };
+}
 
 export interface QuestDef {
   id: QuestId;
@@ -34,6 +54,16 @@ export interface QuestDef {
   giverName: string;
   summary: string;
   rewards: { kobans: number; xp: number; items?: { id: ItemId; count: number }[] };
+  /** Niveau minimal pour accepter la quete. */
+  minLevel?: number;
+  /** Quetes a terminer avant que celle-ci devienne disponible. */
+  after?: QuestId[];
+  /** Objet(s) a posseder pour accepter la quete (non consomme a l'acceptation). */
+  needsItem?: { id: ItemId; count: number };
+  /** Objets remis a l'acceptation de la quete. */
+  gives?: { id: ItemId; count: number }[];
+  /** Etapes ordonnees (chaines longues a plusieurs villages). */
+  steps?: QuestStepDef[];
 }
 
 export const QUESTS: Record<QuestId, QuestDef> = {
@@ -117,9 +147,155 @@ export const QUESTS: Record<QuestId, QuestDef> = {
     summary: "Rallumer les trois lanternes des sources avec le Feu-follet.",
     rewards: { kobans: 50, xp: 90 },
   },
+  q11: {
+    id: "q11",
+    title: "La lettre pour Yukimura",
+    giver: "sayuri",
+    giverName: "Ancienne Sayuri",
+    summary: "Porter la lettre de Sayuri à l'Ancienne Yukino, au village de Yukimura, au nord des sources.",
+    minLevel: 3,
+    after: ["q4"],
+    gives: [{ id: "lettre", count: 1 }],
+    rewards: { kobans: 40, xp: 200, items: [{ id: "baie", count: 1 }] },
+    steps: [
+      { text: "Remettre la lettre à l'Ancienne Yukino, à Yukimura", npc: "yukino", consume: [{ id: "lettre", count: 1 }] },
+      {
+        text: "Glacer les trois cristaux de givre avec le Souffle de givre (T)",
+        auto: (s) => frostCrystals(s) >= 3,
+        progress: (s) => ({ current: frostCrystals(s), total: 3 }),
+      },
+      { text: "Apporter un cristal de givre à Tsuru, la marchande de Yukimura", npc: "tsuru", consume: [{ id: "cristal", count: 1 }] },
+      { text: "Revenir voir l'Ancienne Sayuri, à Vicus Kitsune", auto: () => true },
+    ],
+  },
+  q12: {
+    id: "q12",
+    title: "Le sablier de givre",
+    giver: "yukino",
+    giverName: "Ancienne Yukino",
+    summary: "Apporter le sablier de givre à l'Ancienne Hoshi, à Akatsuki, à l'est de la colline aux carillons.",
+    minLevel: 4,
+    after: ["q11"],
+    gives: [{ id: "sablier", count: 1 }],
+    rewards: { kobans: 50, xp: 260, items: [{ id: "baie", count: 2 }] },
+    steps: [
+      { text: "Remettre le sablier à l'Ancienne Hoshi, à Akatsuki", npc: "hoshi", consume: [{ id: "sablier", count: 1 }] },
+      {
+        text: "Réveiller les trois miroirs d'aurore avec l'Éclat de miroir (Y)",
+        auto: (s) => mirrorsAwake(s) >= 3,
+        progress: (s) => ({ current: mirrorsAwake(s), total: 3 }),
+      },
+      { text: "Demander à l'Ancienne Hoshi où se cache la graine d'aurore", npc: "hoshi" },
+      { text: "Fouiller la cachette indiquée par Hoshi avec le Flair du familier (R)", auto: (s) => Boolean(s.flags.cache_3) },
+      { text: "Revenir voir l'Ancienne Yukino, à Yukimura", auto: () => true },
+    ],
+  },
+  q13: {
+    id: "q13",
+    title: "Les lanternes célestes",
+    giver: "hoshi",
+    giverName: "Ancienne Hoshi",
+    summary: "Préparer les lanternes célestes avec Sumire, puis les allumer au-dessus d'Akatsuki et de Yukimura.",
+    minLevel: 6,
+    after: ["q12"],
+    needsItem: { id: "graine", count: 1 },
+    rewards: { kobans: 60, xp: 280, items: [{ id: "baie", count: 2 }] },
+    steps: [
+      {
+        text: "Cueillir deux feuilles de thé au verger de l'ouest",
+        auto: (s) => itemCount(s, "the") >= 2,
+        progress: (s) => ({ current: Math.min(2, itemCount(s, "the")), total: 2 }),
+      },
+      {
+        text: "Apporter la graine d'aurore et deux feuilles de thé à Sumire, à Akatsuki",
+        npc: "sumire",
+        consume: [{ id: "graine", count: 1 }, { id: "the", count: 2 }],
+      },
+      {
+        text: "Allumer les trois lanternes célestes d'Akatsuki avec la Lueur d'aurore (U)",
+        auto: (s) => skyLanternsLit(s, 2, 4) >= 3,
+        progress: (s) => ({ current: skyLanternsLit(s, 2, 4), total: 3 }),
+      },
+      {
+        text: "Allumer les deux lanternes célestes de Yukimura avec la Lueur d'aurore (U)",
+        auto: (s) => skyLanternsLit(s, 0, 1) >= 2,
+        progress: (s) => ({ current: skyLanternsLit(s, 0, 1), total: 2 }),
+      },
+      { text: "Revenir voir l'Ancienne Hoshi, à Akatsuki", auto: () => true },
+    ],
+  },
+  q14: {
+    id: "q14",
+    title: "Le Tambour d'or",
+    giver: "tobio",
+    giverName: "Tobio",
+    summary: "Retrouver le Tambour d'or de Yukimura en suivant les énigmes des habitants du pays.",
+    minLevel: 7,
+    after: ["q13"],
+    rewards: { kobans: 65, xp: 300, items: [{ id: "baie", count: 2 }] },
+    steps: [
+      { text: "Demander à Yuzu, au salon de thé, où se trouve le Tambour d'or", npc: "yuzu" },
+      { text: "Poser l'énigme à Tetsu, le forgeron du bocage", npc: "tetsu" },
+      { text: "Poser l'énigme à Haru, sur la colline aux carillons", npc: "haru" },
+      { text: "Fouiller la cachette au pied de l'arbre sacré avec le Flair du familier (R)", auto: (s) => Boolean(s.flags.cache_1) },
+      { text: "Revenir voir Tobio, à Yukimura", auto: () => true },
+    ],
+  },
+  q15: {
+    id: "q15",
+    title: "La fête des lanternes",
+    giver: "sayuri",
+    giverName: "Ancienne Sayuri",
+    summary: "Préparer la fête : faire vibrer les tambours de Yukimura et d'Akatsuki, puis allumer la grande lanterne de la place.",
+    minLevel: 8,
+    after: ["q14"],
+    gives: [{ id: "lanterne_fete", count: 1 }],
+    rewards: { kobans: 80, xp: 340, items: [{ id: "baie", count: 2 }] },
+    steps: [
+      {
+        text: "Faire vibrer les deux tambours de Yukimura avec la Mélodie du tambour (B)",
+        auto: (s) => drumsBeaten(s, 0, 1) >= 2,
+        progress: (s) => ({ current: drumsBeaten(s, 0, 1), total: 2 }),
+      },
+      {
+        text: "Faire vibrer les deux tambours d'Akatsuki avec la Mélodie du tambour (B)",
+        auto: (s) => drumsBeaten(s, 2, 3) >= 2,
+        progress: (s) => ({ current: drumsBeaten(s, 2, 3), total: 2 }),
+      },
+      { text: "Allumer la grande lanterne de la place avec la Lueur d'aurore (U)", auto: (s) => Boolean(s.flags.festival_lantern) },
+      { text: "Revenir voir l'Ancienne Sayuri", auto: () => true },
+    ],
+  },
+  q16: {
+    id: "q16",
+    title: "Le vœu du Grand Renard",
+    giver: "sayuri",
+    giverName: "Ancienne Sayuri",
+    summary: "Présenter le cristal de givre à Yukino et Hoshi, faire vibrer les tambours du sanctuaire et allumer la lanterne du vœu.",
+    minLevel: 9,
+    after: ["q15"],
+    needsItem: { id: "cristal", count: 1 },
+    rewards: { kobans: 120, xp: 420 },
+    steps: [
+      { text: "Montrer le cristal de givre à l'Ancienne Yukino, à Yukimura", npc: "yukino" },
+      { text: "Montrer le cristal de givre à l'Ancienne Hoshi, à Akatsuki", npc: "hoshi" },
+      {
+        text: "Faire vibrer les deux tambours du sanctuaire avec la Mélodie du tambour (B)",
+        auto: (s) => drumsBeaten(s, 4, 5) >= 2,
+        progress: (s) => ({ current: drumsBeaten(s, 4, 5), total: 2 }),
+      },
+      { text: "Allumer la lanterne du vœu près du sanctuaire avec la Lueur d'aurore (U)", auto: (s) => Boolean(s.flags.wish_lantern) },
+      { text: "Revenir voir l'Ancienne Sayuri", auto: () => true },
+    ],
+  },
 };
 
-export const QUEST_ORDER: QuestId[] = ["q1", "q2", "q5", "q3", "q4", "q9", "q6", "q7", "q8", "q10"];
+export const QUEST_ORDER: QuestId[] = [
+  "q1", "q2", "q5", "q3", "q4", "q9", "q6", "q7", "q8", "q10", "q11", "q12", "q13", "q14", "q15", "q16",
+];
+
+/** Quetes de la nouvelle chaine, construites par etapes (q11 a q16). */
+export const STEP_QUEST_IDS: QuestId[] = ["q11", "q12", "q13", "q14", "q15", "q16"];
 
 export interface Objective {
   text: string;
@@ -193,10 +369,10 @@ export const SHOP_BELL_PRICE = 15;
 
 // --- Apparence et presets de creation --------------------------------------------------
 
-/** Couvre-chefs disponibles a la creation. */
-export type HatId = "none" | "bandeau" | "kasa" | "pointu" | "casque" | "couronne";
-/** Vetements disponibles a la creation. */
-export type OutfitId = "robe" | "haori" | "cape" | "armure" | "tunique";
+/** Couvre-chefs disponibles a la creation, completes par les chapeaux achetes en boutique. */
+export type HatId = "none" | "bandeau" | "kasa" | "pointu" | "casque" | "couronne" | "capeline" | "bonnet" | "chapeau_fete";
+/** Vetements disponibles a la creation, completes par les tenues achetees en boutique. */
+export type OutfitId = "robe" | "haori" | "cape" | "armure" | "tunique" | "tablier" | "manteau" | "kimono";
 /** Silhouettes (formes de corps) disponibles a la creation. */
 export type BodyId = "svelte" | "standard" | "rond" | "grand";
 /** Variantes de queue du kitsune. */
@@ -204,7 +380,13 @@ export type TailId = "simple" | "double" | "triple" | "panache";
 /** Variantes d'oreilles du kitsune. */
 export type EarsId = "droites" | "longues" | "tombantes" | "rondes";
 /** Accessoires coherents avec l'univers (village, sorcier, familiers, lanternes, bois, sanctuaire). */
-export type AccessoryId = "none" | "lanterne" | "grelot" | "baton" | "sac";
+export type AccessoryId = "none" | "lanterne" | "grelot" | "baton" | "sac" | "foulard" | "moufles" | "eventail";
+
+/** Vetements achetes en boutique (chapeaux, tenues, accessoires). */
+export type ClothingId = "capeline" | "bonnet" | "chapeau_fete" | "tablier" | "manteau" | "kimono" | "foulard" | "moufles" | "eventail";
+export type ClothingKind = "hat" | "outfit" | "accessory";
+/** Boutiques du monde : Vicus Kitsune (Kenta), Yukimura (Tsuru), Akatsuki (Sumire). */
+export type ShopId = "kenta" | "tsuru" | "sumire";
 
 export interface ChoiceDef<T extends string> {
   id: T;
@@ -256,6 +438,59 @@ export const ACCESSORY_CHOICES: ChoiceDef<AccessoryId>[] = [
   { id: "baton", name: "Bâton de feu-follet" },
   { id: "sac", name: "Sac de cueillette" },
 ];
+
+// --- Vetements achetes en boutique --------------------------------------------------------
+
+export interface ClothingDef {
+  id: ClothingId;
+  kind: ClothingKind;
+  name: string;
+  desc: string;
+  price: number;
+  minLevel: number;
+  shop: ShopId;
+}
+
+/**
+ * Articles d'habillement vendus dans les trois boutiques. Prix et niveaux sont
+ * croissants d'un village a l'autre : les premieres pieces sont accessibles avec
+ * les kobans des premieres quetes.
+ */
+export const CLOTHING: Record<ClothingId, ClothingDef> = {
+  foulard:    { id: "foulard",    kind: "accessory", name: "Foulard de renard",  desc: "Un foulard rouge noué autour du cou.",               price: 16, minLevel: 1, shop: "kenta" },
+  capeline:   { id: "capeline",   kind: "hat",       name: "Capeline de paille", desc: "Un large chapeau de paille tressée.",                price: 22, minLevel: 1, shop: "kenta" },
+  tablier:    { id: "tablier",    kind: "outfit",    name: "Tablier de village", desc: "Un tablier clair noué par-dessus la robe.",          price: 30, minLevel: 1, shop: "kenta" },
+  moufles:    { id: "moufles",    kind: "accessory", name: "Moufles de neige",   desc: "Des moufles douillettes contre le froid de Yukimura.", price: 24, minLevel: 3, shop: "tsuru" },
+  bonnet:     { id: "bonnet",     kind: "hat",       name: "Bonnet de neige",    desc: "Un bonnet chaud bordé de fourrure blanche.",         price: 30, minLevel: 3, shop: "tsuru" },
+  chapeau_fete: { id: "chapeau_fete", kind: "hat",   name: "Chapeau de fête",    desc: "Un chapeau orné de rubans dorés d'Akatsuki.",        price: 38, minLevel: 5, shop: "sumire" },
+  manteau:    { id: "manteau",    kind: "outfit",    name: "Manteau de givre",   desc: "Un manteau bleu glacé, brodé de flocons.",           price: 42, minLevel: 4, shop: "tsuru" },
+  eventail:   { id: "eventail",   kind: "accessory", name: "Éventail d'aurore",  desc: "Un éventail rose et or qui attrape la lumière.",     price: 30, minLevel: 5, shop: "sumire" },
+  kimono:     { id: "kimono",     kind: "outfit",    name: "Kimono d'aurore",    desc: "Un kimono précieux aux reflets du matin.",           price: 54, minLevel: 6, shop: "sumire" },
+};
+
+export const CLOTHING_ORDER: ClothingId[] = [
+  "foulard", "capeline", "tablier", "moufles", "bonnet", "chapeau_fete", "manteau", "eventail", "kimono",
+];
+
+export interface ShopDef {
+  id: ShopId;
+  keeper: string;
+  title: string;
+}
+
+export const SHOPS: Record<ShopId, ShopDef> = {
+  kenta: { id: "kenta", keeper: "kenta", title: "Étal de Kenta" },
+  tsuru: { id: "tsuru", keeper: "tsuru", title: "Échoppe de Tsuru" },
+  sumire: { id: "sumire", keeper: "sumire", title: "Boutique de Sumire" },
+};
+
+export function clothingOfKind(kind: ClothingKind): ClothingId[] {
+  return CLOTHING_ORDER.filter((id) => CLOTHING[id].kind === kind);
+}
+
+export function shopStock(shop: ShopId): ClothingId[] {
+  return CLOTHING_ORDER.filter((id) => CLOTHING[id].shop === shop);
+}
 
 /** Quatre couleurs par defaut pour la ceinture et le col ; le selecteur libre (HSL) permet toutes les autres. */
 export const SASH_CHOICES = [
@@ -359,9 +594,103 @@ export const MISTS_TOTAL = 3;
 export const SOURCE_LANTERNS_TOTAL = 3;
 export const SELL_FAMILIAR_PRICE = FAMILIAR_SELL_PRICE;
 
-/** Sorts du sorcier : Feu-follet (lanternes), Souffle (carillons, brumes), Lueur (fleurs de lune). */
-export type SpellId = "feu" | "souffle" | "lueur";
-export const SPELL_IDS: SpellId[] = ["feu", "souffle", "lueur"];
+/** Sorts du sorcier : les trois premiers sont connus d'emblee, les quatre suivants se debloquent par niveau. */
+export type SpellId = "feu" | "souffle" | "lueur" | "givre" | "eclat" | "aurore" | "melodie";
+export const SPELL_IDS: SpellId[] = ["feu", "souffle", "lueur", "givre", "eclat", "aurore", "melodie"];
+
+/** Niveau a partir duquel chaque sort est disponible (les sorts historiques restent libres). */
+export const SPELL_UNLOCK: Record<SpellId, number> = {
+  feu: 1, souffle: 1, lueur: 1, givre: 2, eclat: 4, aurore: 6, melodie: 8,
+};
+
+export interface SpellInfo {
+  name: string;
+  desc: string;
+  glyph: string;
+  /** Touche de clavier associee. */
+  key: string;
+  color: string;
+}
+
+export const SPELL_INFO: Record<SpellId, SpellInfo> = {
+  feu: { name: "Feu-follet", desc: "Rallume les lanternes du village et des sources.", glyph: "✹", key: "F", color: "#ffe9a8" },
+  souffle: { name: "Souffle", desc: "Fait chanter les carillons et dissipe les nappes de brume.", glyph: "≋", key: "G", color: "#d9f3e6" },
+  lueur: { name: "Lueur", desc: "Fait éclore les fleurs de lune des sources.", glyph: "✧", key: "H", color: "#d6e4ff" },
+  givre: { name: "Souffle de givre", desc: "Glace les cristaux de givre de Yukimura.", glyph: "❄", key: "T", color: "#d6ecff" },
+  eclat: { name: "Éclat de miroir", desc: "Réveille les miroirs d'aurore d'Akatsuki.", glyph: "✦", key: "Y", color: "#ffe4b8" },
+  aurore: { name: "Lueur d'aurore", desc: "Allume les lanternes célestes et les lanternes de fête.", glyph: "✺", key: "U", color: "#ffe1f0" },
+  melodie: { name: "Mélodie du tambour", desc: "Fait vibrer les tambours de fête.", glyph: "♪", key: "B", color: "#e6d6ff" },
+};
+
+/** Talents du familier debloques par niveau (3, 5, 7, 9 et 10). */
+export type TalentId = "flair" | "recolte" | "elan" | "grand_flair" | "benediction";
+
+export interface TalentInfo {
+  id: TalentId;
+  name: string;
+  desc: string;
+  unlock: number;
+  glyph: string;
+}
+
+export const TALENT_INFO: Record<TalentId, TalentInfo> = {
+  flair: {
+    id: "flair", name: "Flair du familier", unlock: 3, glyph: "❖",
+    desc: "Le familier (touche R) renifle les cachettes secrètes et les fouille.",
+  },
+  recolte: {
+    id: "recolte", name: "Récolte abondante", unlock: 5, glyph: "❀",
+    desc: "+1 herbe-lune, +1 feuille de thé et +1 cristal de givre à chaque récolte.",
+  },
+  elan: {
+    id: "elan", name: "Élan kitsune", unlock: 7, glyph: "➤",
+    desc: "Déplacement 10 % plus rapide ; le familier se recharge plus vite.",
+  },
+  grand_flair: {
+    id: "grand_flair", name: "Grand flair", unlock: 9, glyph: "❖",
+    desc: "Le familier renifle les cachettes de plus loin et y trouve une baie de plus.",
+  },
+  benediction: {
+    id: "benediction", name: "Bénédiction du Grand Renard", unlock: 10, glyph: "✺",
+    desc: "Sorts et familier se rechargent 25 % plus vite ; le familier brille d'un halo doré.",
+  },
+};
+
+export const TALENT_IDS: TalentId[] = ["flair", "recolte", "elan", "grand_flair", "benediction"];
+
+export interface LevelPerk {
+  level: number;
+  kind: "spell" | "talent";
+  id: string;
+  name: string;
+  desc: string;
+  glyph: string;
+}
+
+/** Deblocage visible a chaque palier (annonce de niveau, journal, aide). */
+export const LEVEL_PERKS: LevelPerk[] = [
+  { level: 2, kind: "spell", id: "givre", name: SPELL_INFO.givre.name, desc: SPELL_INFO.givre.desc, glyph: SPELL_INFO.givre.glyph },
+  { level: 3, kind: "talent", id: "flair", name: TALENT_INFO.flair.name, desc: TALENT_INFO.flair.desc, glyph: TALENT_INFO.flair.glyph },
+  { level: 4, kind: "spell", id: "eclat", name: SPELL_INFO.eclat.name, desc: SPELL_INFO.eclat.desc, glyph: SPELL_INFO.eclat.glyph },
+  { level: 5, kind: "talent", id: "recolte", name: TALENT_INFO.recolte.name, desc: TALENT_INFO.recolte.desc, glyph: TALENT_INFO.recolte.glyph },
+  { level: 6, kind: "spell", id: "aurore", name: SPELL_INFO.aurore.name, desc: SPELL_INFO.aurore.desc, glyph: SPELL_INFO.aurore.glyph },
+  { level: 7, kind: "talent", id: "elan", name: TALENT_INFO.elan.name, desc: TALENT_INFO.elan.desc, glyph: TALENT_INFO.elan.glyph },
+  { level: 8, kind: "spell", id: "melodie", name: SPELL_INFO.melodie.name, desc: SPELL_INFO.melodie.desc, glyph: SPELL_INFO.melodie.glyph },
+  { level: 9, kind: "talent", id: "grand_flair", name: TALENT_INFO.grand_flair.name, desc: TALENT_INFO.grand_flair.desc, glyph: TALENT_INFO.grand_flair.glyph },
+  { level: 10, kind: "talent", id: "benediction", name: TALENT_INFO.benediction.name, desc: TALENT_INFO.benediction.desc, glyph: TALENT_INFO.benediction.glyph },
+];
+
+export function perksAtLevel(level: number): LevelPerk[] {
+  return LEVEL_PERKS.filter((p) => p.level === level);
+}
+
+export function hasSpell(state: GameState, id: SpellId): boolean {
+  return state.level >= SPELL_UNLOCK[id];
+}
+
+export function hasTalent(state: GameState, id: TalentId): boolean {
+  return state.level >= TALENT_INFO[id].unlock;
+}
 
 // --- Etat -------------------------------------------------------------------------------
 
@@ -382,11 +711,21 @@ export interface GameState {
   familiars: Familiar[];
   bellOwned: boolean;
   bellEquipped: boolean;
+  /** Vetements achetes en boutique (chapeaux, tenues, accessoires), a porter depuis la garde-robe. */
+  ownedClothes: ClothingId[];
+  /** Apparence de creation (couvre-chef, tenue, accessoire) pour revenir a la tenue d'origine. */
+  originLook: { hat: HatId; outfit: OutfitId; accessory: AccessoryId };
   /** Terrain deja explore, une case par caractere ('0'/'1'), voir exploration.ts. */
   explored: string;
   playtime: number;
   started: boolean;
 }
+
+export const FROST_TOTAL = 3;
+export const MIRROR_TOTAL = 3;
+export const SKY_LANTERNS_TOTAL = 5;
+export const FESTIVAL_DRUMS_TOTAL = 6;
+export const CACHES_TOTAL = 4;
 
 export function createInitialState(character: CharacterInfo, playerPos = { x: 0, z: 6.5, facing: Math.PI }): GameState {
   const state: GameState = {
@@ -407,11 +746,19 @@ export function createInitialState(character: CharacterInfo, playerPos = { x: 0,
       q8: "locked",
       q9: "locked",
       q10: "locked",
+      q11: "locked",
+      q12: "locked",
+      q13: "locked",
+      q14: "locked",
+      q15: "locked",
+      q16: "locked",
     },
     flags: {},
     familiars: [],
     bellOwned: false,
     bellEquipped: false,
+    ownedClothes: [],
+    originLook: { hat: character.hat, outfit: character.outfit, accessory: character.accessory },
     explored: encodeExplored(createExploredGrid(playerPos.x, playerPos.z)),
     playtime: 0,
     started: true,
@@ -425,14 +772,25 @@ export function createInitialState(character: CharacterInfo, playerPos = { x: 0,
   for (let i = 0; i < FLOWERS_TOTAL; i += 1) state.flags[`flower_${i}`] = 0;
   for (let i = 0; i < MISTS_TOTAL; i += 1) state.flags[`mist_${i}`] = 0;
   for (let i = 0; i < SOURCE_LANTERNS_TOTAL; i += 1) state.flags[`slantern_${i}`] = 0;
+  for (let i = 0; i < FROST_TOTAL; i += 1) state.flags[`frost_${i}`] = 0;
+  for (let i = 0; i < MIRROR_TOTAL; i += 1) state.flags[`mirror_${i}`] = 0;
+  for (let i = 0; i < SKY_LANTERNS_TOTAL; i += 1) state.flags[`skylantern_${i}`] = 0;
+  for (let i = 0; i < FESTIVAL_DRUMS_TOTAL; i += 1) state.flags[`drum_${i}`] = 0;
+  for (let i = 0; i < CACHES_TOTAL; i += 1) state.flags[`cache_${i}`] = 0;
+  state.flags.festival_lantern = 0;
+  state.flags.wish_lantern = 0;
+  state.flags.reveal_yukimura = 0;
+  state.flags.reveal_akatsuki = 0;
   state.flags.baies_renardeau = 0;
   state.flags.baies_hibou = 0;
+  for (const id of STEP_QUEST_IDS) state.flags[`${id}_step`] = 0;
   return state;
 }
 
 // --- Niveaux ------------------------------------------------------------------------------
 
-export const XP_THRESHOLDS = [0, 50, 130, 260, 450];
+export const MAX_LEVEL = 10;
+export const XP_THRESHOLDS = [0, 50, 130, 260, 450, 650, 880, 1130, 1400, 1700];
 
 export function levelForXp(xp: number): number {
   let lvl = 1;
@@ -509,6 +867,28 @@ export function sourceLanternsLit(state: GameState): number {
   return countFlag(state, "slantern", SOURCE_LANTERNS_TOTAL);
 }
 
+export function frostCrystals(state: GameState): number {
+  return countFlag(state, "frost", FROST_TOTAL);
+}
+
+export function mirrorsAwake(state: GameState): number {
+  return countFlag(state, "mirror", MIRROR_TOTAL);
+}
+
+/** Lanternes celestes allumees entre les indices `from` et `to` inclus (0-1 Yukimura, 2-4 Akatsuki). */
+export function skyLanternsLit(state: GameState, from: number, to: number): number {
+  let n = 0;
+  for (let i = from; i <= to; i += 1) if (state.flags[`skylantern_${i}`]) n += 1;
+  return n;
+}
+
+/** Tambours fait vibrer entre les indices `from` et `to` inclus (0-1 Yukimura, 2-3 Akatsuki, 4-5 sanctuaire). */
+export function drumsBeaten(state: GameState, from: number, to: number): number {
+  let n = 0;
+  for (let i = from; i <= to; i += 1) if (state.flags[`drum_${i}`]) n += 1;
+  return n;
+}
+
 export function renardeauTamed(state: GameState): boolean {
   return (state.flags.renardeau_tamed ?? 0) > 0;
 }
@@ -544,7 +924,91 @@ export function refreshQuests(state: GameState): QuestId[] {
   check("q8", mistsCleared(state) >= MISTS_TOTAL);
   check("q9", hibouTamed(state));
   check("q10", sourceLanternsLit(state) >= SOURCE_LANTERNS_TOTAL);
+  for (const id of STEP_QUEST_IDS) {
+    const def = QUESTS[id];
+    if (state.quests[id] !== "active" || !def.steps) continue;
+    advanceAutomatic(state, id);
+    check(id, questStep(state, id) >= def.steps.length);
+  }
   return becameReady;
+}
+
+/** Etape courante (index) d'une quete a etapes : drapeau `qN_step`, 0 par defaut. */
+export function questStep(state: GameState, id: QuestId): number {
+  return state.flags[`${id}_step`] ?? 0;
+}
+
+/** Etape courante d'une quete a etapes active (null si terminee, prete ou sans etapes). */
+export function currentQuestStep(state: GameState, id: QuestId): { index: number; step: QuestStepDef } | null {
+  const def = QUESTS[id];
+  if (!def.steps || state.quests[id] !== "active") return null;
+  const index = questStep(state, id);
+  const step = def.steps[index];
+  return step ? { index, step } : null;
+}
+
+/**
+ * Quete a etapes dont l'etape de dialogue courante attend `npcId`.
+ * Sert aux marqueurs de PNJ et aux choix de dialogue « story ».
+ */
+export function activeStepQuestForNpc(state: GameState, npcId: string): { id: QuestId; index: number } | null {
+  for (const id of STEP_QUEST_IDS) {
+    const cur = currentQuestStep(state, id);
+    if (cur && cur.step.npc === npcId) return { id, index: cur.index };
+  }
+  return null;
+}
+
+/** Franchit les etapes automatiques consecutives dont la condition est deja remplie. */
+function advanceAutomatic(state: GameState, id: QuestId): boolean {
+  const def = QUESTS[id];
+  const steps = def.steps;
+  if (!steps || state.quests[id] !== "active") return false;
+  let idx = questStep(state, id);
+  let changed = false;
+  while (idx < steps.length) {
+    const step = steps[idx];
+    if (!step.auto || !step.auto(state)) break;
+    idx += 1;
+    changed = true;
+  }
+  if (changed) state.flags[`${id}_step`] = idx;
+  return changed;
+}
+
+/**
+ * Franchit une etape de dialogue : verifie le statut et l'index, remet les objets
+ * demandes au PNJ, avance d'une etape puis enchaine les etapes automatiques.
+ */
+export function storyAdvance(state: GameState, id: QuestId, stepIndex: number): boolean {
+  if (state.quests[id] !== "active") return false;
+  const def = QUESTS[id];
+  const steps = def.steps;
+  if (!steps) return false;
+  if (questStep(state, id) !== stepIndex) return false;
+  const step = steps[stepIndex];
+  if (!step.npc) return false;
+  if (step.consume) {
+    for (const c of step.consume) {
+      if (itemCount(state, c.id) < c.count) return false;
+    }
+    for (const c of step.consume) removeItem(state, c.id, c.count);
+  }
+  state.flags[`${id}_step`] = stepIndex + 1;
+  advanceAutomatic(state, id);
+  refreshQuests(state);
+  return true;
+}
+
+/** Vrai si le niveau, les quetes prealables et l'objet demande permettent d'accepter la quete. */
+export function questRequirementsMet(state: GameState, id: QuestId): boolean {
+  const def = QUESTS[id];
+  if (def.minLevel !== undefined && state.level < def.minLevel) return false;
+  if (def.after) {
+    for (const a of def.after) if (state.quests[a] !== "done") return false;
+  }
+  if (def.needsItem && itemCount(state, def.needsItem.id) < def.needsItem.count) return false;
+  return true;
 }
 
 /**
@@ -566,11 +1030,22 @@ export function reconcileUnlocks(state: GameState): void {
   }
   if (state.quests.q6 === "done") open("q8");
   if (state.quests.q7 === "done") open("q10");
+  for (const id of STEP_QUEST_IDS) {
+    if (state.quests[id] !== "locked") continue;
+    if (questRequirementsMet(state, id)) open(id);
+  }
 }
 
 export function acceptQuest(state: GameState, id: QuestId): boolean {
   if (state.quests[id] !== "available") return false;
+  const def = QUESTS[id];
+  if (!questRequirementsMet(state, id)) return false;
   state.quests[id] = "active";
+  if (def.gives) {
+    for (const g of def.gives) addItem(state, g.id, g.count);
+  }
+  if (def.steps) state.flags[`${id}_step`] = 0;
+  advanceAutomatic(state, id);
   refreshQuests(state);
   return true;
 }
@@ -581,6 +1056,10 @@ export interface QuestRewardSummary {
   items: { id: ItemId; count: number }[];
   leveledUp: boolean;
   newLevel: number;
+  /** Deblocages apportes par le ou les niveaux gagnes. */
+  newUnlocks: LevelPerk[];
+  /** Quetes devenues disponibles a la suite de celle-ci. */
+  openedQuests: QuestId[];
 }
 
 export function finishQuest(state: GameState, id: QuestId): QuestRewardSummary | null {
@@ -594,8 +1073,19 @@ export function finishQuest(state: GameState, id: QuestId): QuestRewardSummary |
   const items = def.rewards.items ?? [];
   for (const it of items) addItem(state, it.id, it.count);
   // Deblocages (chaine des quetes, y compris les nouvelles)
+  const wasOpen = new Set(QUEST_ORDER.filter((q) => state.quests[q] !== "locked"));
   reconcileUnlocks(state);
-  return { kobans: def.rewards.kobans, xp: def.rewards.xp, items, leveledUp: state.level > before, newLevel: state.level };
+  const openedQuests = QUEST_ORDER.filter((q) => !wasOpen.has(q) && state.quests[q] !== "locked");
+  const newUnlocks = state.level > before ? LEVEL_PERKS.filter((p) => p.level > before && p.level <= state.level) : [];
+  return {
+    kobans: def.rewards.kobans,
+    xp: def.rewards.xp,
+    items,
+    leveledUp: state.level > before,
+    newLevel: state.level,
+    newUnlocks,
+    openedQuests,
+  };
 }
 
 export function getObjectives(state: GameState, id: QuestId): Objective[] {
@@ -675,6 +1165,27 @@ export function getObjectives(state: GameState, id: QuestId): Objective[] {
       ];
     }
   }
+  const def = QUESTS[id];
+  return def.steps ? stepObjectives(state, def) : [];
+}
+
+/** Objectifs d'une quete a etapes : une ligne par etape, cochee des qu'elle est franchie. */
+function stepObjectives(state: GameState, def: QuestDef): Objective[] {
+  const steps = def.steps ?? [];
+  const idx = questStep(state, def.id);
+  return steps.map((step, i) => {
+    const done = i < idx;
+    let current = done ? 1 : 0;
+    let total = 1;
+    let count = false;
+    if (!done && i === idx && step.progress) {
+      const p = step.progress(state);
+      current = Math.min(p.total, p.current);
+      total = p.total;
+      count = true;
+    }
+    return { text: step.text, current, total, done, count };
+  });
 }
 
 // --- Familiers ---------------------------------------------------------------------------
@@ -787,12 +1298,19 @@ export function clearSave(storage: Storage = window.localStorage): void {
 }
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
-const HAT_IDS = new Set<string>(HAT_CHOICES.map((c) => c.id));
-const OUTFIT_IDS = new Set<string>(OUTFIT_CHOICES.map((c) => c.id));
-const ACCESSORY_IDS = new Set<string>(ACCESSORY_CHOICES.map((c) => c.id));
+const CLOTHING_ID_SET = new Set<string>(CLOTHING_ORDER);
+// Les vetements achetes en boutique sont des valeurs valides d'apparence, au meme titre
+// que les choix de creation (la creation, elle, ne propose que HAT_CHOICES / OUTFIT_CHOICES / ACCESSORY_CHOICES).
+const HAT_IDS = new Set<string>([...HAT_CHOICES.map((c) => c.id), ...clothingOfKind("hat")]);
+const OUTFIT_IDS = new Set<string>([...OUTFIT_CHOICES.map((c) => c.id), ...clothingOfKind("outfit")]);
+const ACCESSORY_IDS = new Set<string>([...ACCESSORY_CHOICES.map((c) => c.id), ...clothingOfKind("accessory")]);
 const BODY_IDS = new Set<string>(BODY_CHOICES.map((c) => c.id));
 const TAIL_IDS = new Set<string>(TAIL_CHOICES.map((c) => c.id));
 const EARS_IDS = new Set<string>(EARS_CHOICES.map((c) => c.id));
+
+export function isClothingId(value: unknown): value is ClothingId {
+  return typeof value === "string" && CLOTHING_ID_SET.has(value);
+}
 
 function pickChoice<T extends string>(value: unknown, allowed: Set<string>, fallback: T): T {
   return typeof value === "string" && allowed.has(value) ? (value as T) : fallback;
@@ -849,6 +1367,67 @@ export function applyLookToCharacter(c: CharacterInfo, look: OutfitLook): Charac
   return { name: c.name, preset: "custom", ...lookOfCharacter(valid) };
 }
 
+// --- Vetements achetes : possession, achat, port -------------------------------------------------
+
+export function ownsClothing(state: GameState, id: ClothingId): boolean {
+  return state.ownedClothes.includes(id);
+}
+
+export function buyClothing(state: GameState, id: ClothingId): boolean {
+  const def = CLOTHING[id];
+  if (ownsClothing(state, id)) return false;
+  if (state.level < def.minLevel) return false;
+  if (state.kobans < def.price) return false;
+  state.kobans -= def.price;
+  state.ownedClothes.push(id);
+  return true;
+}
+
+/** Apparence portant le vetement `id` a la place de l'emplacement correspondant. */
+export function withClothing(look: OutfitLook, id: ClothingId): OutfitLook {
+  const def = CLOTHING[id];
+  if (def.kind === "hat") return { ...look, hat: id as HatId };
+  if (def.kind === "outfit") return { ...look, outfit: id as OutfitId };
+  return { ...look, accessory: id as AccessoryId };
+}
+
+/** Fait porter un vetement possede au personnage. */
+export function equipClothing(state: GameState, id: ClothingId): boolean {
+  if (!ownsClothing(state, id)) return false;
+  state.character = applyLookToCharacter(state.character, withClothing(lookOfCharacter(state.character), id));
+  state.character.preset = "custom";
+  return true;
+}
+
+/** Remet la tenue d'origine (celle de la creation) sur le personnage. */
+export function restoreOriginLook(state: GameState): void {
+  state.character = {
+    ...state.character,
+    hat: state.originLook.hat,
+    outfit: state.originLook.outfit,
+    accessory: state.originLook.accessory,
+    preset: "custom",
+  };
+}
+
+function sanitizeClothes(raw: unknown): ClothingId[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ClothingId[] = [];
+  for (const v of raw) {
+    if (isClothingId(v) && !out.includes(v)) out.push(v);
+  }
+  return out;
+}
+
+function sanitizeOriginLook(raw: unknown, fallback: CharacterInfo): { hat: HatId; outfit: OutfitId; accessory: AccessoryId } {
+  const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  return {
+    hat: pickChoice<HatId>(o.hat, HAT_IDS, fallback.hat),
+    outfit: pickChoice<OutfitId>(o.outfit, OUTFIT_IDS, fallback.outfit),
+    accessory: pickChoice<AccessoryId>(o.accessory, ACCESSORY_IDS, fallback.accessory),
+  };
+}
+
 /** Complete les champs manquants (mise a niveau douce entre iterations). */
 export function normalizeState(raw: GameState): GameState {
   // Le repli d'apparence est le modele par defaut complet : une sauvegarde anterieure a
@@ -864,11 +1443,17 @@ export function normalizeState(raw: GameState): GameState {
     flags: { ...base.flags, ...raw.flags },
     inventory: { ...base.inventory, ...raw.inventory },
     familiars: Array.isArray(raw.familiars) ? raw.familiars : [],
+    ownedClothes: sanitizeClothes(raw.ownedClothes),
+    originLook: sanitizeOriginLook(raw.originLook, base.character),
   };
   merged.level = levelForXp(merged.xp);
   merged.kobans = typeof merged.kobans === "number" ? merged.kobans : START_KOBANS;
   merged.bellOwned = Boolean(raw.bellOwned);
   merged.bellEquipped = Boolean(raw.bellEquipped);
+  // Tout vetement porte est forcement possede (sauvegarde modifiee ou ancienne tenue de boutique).
+  for (const worn of [merged.character.hat, merged.character.outfit, merged.character.accessory]) {
+    if (isClothingId(worn) && !merged.ownedClothes.includes(worn)) merged.ownedClothes.push(worn);
+  }
   // Ancienne sauvegarde (sans memoire d'exploration) : le terrain autour du personnage est considere comme explore.
   // Une grille de l'ancien monde (72 x 74) est remappee exactement vers la grille agrandie.
   merged.explored = encodeExplored(exploredGridFrom(raw.explored, merged.player.x, merged.player.z));

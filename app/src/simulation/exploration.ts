@@ -13,22 +13,32 @@ export const VIEW_RADIUS = 24;
 /** Demi-diagonale du cadre visible au zoom par defaut (bureau et tablette), marge comprise. */
 export const MASK_CELL = 1.5;
 export const MASK_X0 = -72;
-export const MASK_Z0 = -87;
-export const MASK_W = 100;
-export const MASK_H = 90;
+export const MASK_Z0 = -117;
+export const MASK_W = 116;
+export const MASK_H = 110;
 export const MASK_SIZE_X = MASK_W * MASK_CELL;
 export const MASK_SIZE_Z = MASK_H * MASK_CELL;
 
 /**
+ * Grille precedente (100 x 90, origine -72 / -87) : remappee par decalage exact
+ * de cellules (0 en x, 20 en z), sans perte.
+ */
+const PREV_MASK_W = 100;
+const PREV_MASK_H = 90;
+const PREV_MASK_CELLS = PREV_MASK_W * PREV_MASK_H;
+const PREV_OFFSET_X = 0;
+const PREV_OFFSET_Z = 20;
+
+/**
  * Grille de l'ancien monde (72 x 74, origine -54 / -66). Une sauvegarde
- * anterieure est remappee par decalage exact de cellules (12 en x, 14 en z),
+ * anterieure est remappee par decalage exact de cellules (12 en x, 34 en z),
  * sans perte : chaque case exploree reste a la meme position monde.
  */
 const LEGACY_MASK_W = 72;
 const LEGACY_MASK_H = 74;
 const LEGACY_MASK_CELLS = LEGACY_MASK_W * LEGACY_MASK_H;
 const LEGACY_OFFSET_X = 12;
-const LEGACY_OFFSET_Z = 14;
+const LEGACY_OFFSET_Z = 34;
 
 /**
  * Rayon marque comme explore a chaque deplacement : le rayon de portee plus
@@ -40,7 +50,7 @@ export const EXPLORE_RADIUS = VIEW_RADIUS + MASK_CELL * 0.5;
 export const EXPLORE_STEP = 0.7;
 export const MASK_CELLS = MASK_W * MASK_H;
 
-export type RevealZoneId = "sanctuaire" | "bosquet" | "clairiere" | "sources" | "colline";
+export type RevealZoneId = "sanctuaire" | "bosquet" | "clairiere" | "sources" | "colline" | "yukimura" | "akatsuki";
 
 export interface RevealZoneDef {
   id: RevealZoneId;
@@ -60,9 +70,11 @@ export const REVEAL_ZONES: Record<RevealZoneId, RevealZoneDef> = {
   clairiere: { id: "clairiere", flag: "reveal_clairiere", x: -12.4, z: -26.6, r: 9.5, name: "la clairiere du renardeau" },
   sources: { id: "sources", flag: "reveal_sources", x: 1, z: -51.5, r: 12, name: "les sources du Grand Renard" },
   colline: { id: "colline", flag: "reveal_colline", x: 36.5, z: -29, r: 11, name: "la colline aux carillons" },
+  yukimura: { id: "yukimura", flag: "reveal_yukimura", x: 1, z: -79, r: 14, name: "le village de Yukimura" },
+  akatsuki: { id: "akatsuki", flag: "reveal_akatsuki", x: 62, z: -29, r: 14, name: "le village d'Akatsuki" },
 };
 
-export const REVEAL_ZONE_ORDER: RevealZoneId[] = ["sanctuaire", "bosquet", "clairiere", "sources", "colline"];
+export const REVEAL_ZONE_ORDER: RevealZoneId[] = ["sanctuaire", "bosquet", "clairiere", "sources", "colline", "yukimura", "akatsuki"];
 
 export function createEmptyMaskGrid(): Uint8Array {
   return new Uint8Array(MASK_CELLS);
@@ -134,24 +146,34 @@ export function decodeExplored(raw: unknown): Uint8Array | null {
     }
     return grid;
   }
+  if (raw.length === PREV_MASK_CELLS) {
+    // Grille precedente (100 x 90) : decalage exact vers la grille agrandie.
+    return remapGrid(raw, PREV_MASK_W, PREV_MASK_H, PREV_OFFSET_X, PREV_OFFSET_Z);
+  }
   if (raw.length === LEGACY_MASK_CELLS) {
     // Ancienne grille (monde d'origine) : remappee par decalage exact vers la nouvelle grille.
-    for (let i = 0; i < LEGACY_MASK_CELLS; i += 1) {
-      const c = raw.charCodeAt(i);
-      if (c !== 48 && c !== 49) return null;
-    }
-    const grid = createEmptyMaskGrid();
-    for (let j = 0; j < LEGACY_MASK_H; j += 1) {
-      const nj = j + LEGACY_OFFSET_Z;
-      for (let i = 0; i < LEGACY_MASK_W; i += 1) {
-        if (raw.charCodeAt(j * LEGACY_MASK_W + i) === 49) {
-          grid[nj * MASK_W + i + LEGACY_OFFSET_X] = 255;
-        }
-      }
-    }
-    return grid;
+    return remapGrid(raw, LEGACY_MASK_W, LEGACY_MASK_H, LEGACY_OFFSET_X, LEGACY_OFFSET_Z);
   }
   return null;
+}
+
+/** Remappe une grille plus ancienne par decalage exact de cellules. */
+function remapGrid(raw: string, w: number, h: number, offsetX: number, offsetZ: number): Uint8Array | null {
+  for (let i = 0; i < w * h; i += 1) {
+    const c = raw.charCodeAt(i);
+    if (c !== 48 && c !== 49) return null;
+  }
+  const grid = createEmptyMaskGrid();
+  for (let j = 0; j < h; j += 1) {
+    const nj = j + offsetZ;
+    for (let i = 0; i < w; i += 1) {
+      if (raw.charCodeAt(j * w + i) !== 49) continue;
+      const ni = i + offsetX;
+      if (ni < 0 || ni >= MASK_W || nj < 0 || nj >= MASK_H) continue;
+      grid[nj * MASK_W + ni] = 255;
+    }
+  }
+  return grid;
 }
 
 /** Grille exploree d'une sauvegarde, ou disque autour de (x, z) si absente/invalide (ancienne sauvegarde). */

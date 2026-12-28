@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { EngravingBatch, xform } from "../engraving/batch";
 import {
   INK, PALE, SHADOW, GOLD, GOLD_DEEP, STONE, STONE_DARK, WOOD, WOOD_DARK, DOOR, LANTERN_GLOW, BELL, FLAME_OUTER,
-  FLAME_INNER, TORII_RED, BLOSSOM, FLOWER_GOLD, FLOWER_ROSE, BERRY, HERB_LEAF,
+  FLAME_INNER, TORII_RED, BLOSSOM, FLOWER_GOLD, FLOWER_ROSE, BERRY, HERB_LEAF, FROST_CORE, FROST_EDGE,
 } from "../../palette";
 import type { AccessoryId, BodyId, EarsId, HatId, OutfitId, TailId } from "../../simulation/state";
 
@@ -279,6 +279,44 @@ function buildBodyBatch(look: KitsuneLook): EngravingBatch {
       b.add(new THREE.BoxGeometry(0.09 * W, 0.42 * H, 0.34 * W * WA), xform(side * 0.43 * W * WA, BY(0.32), 0, 0, 0, side * -0.1), STONE_DARK);
     }
     b.add(new THREE.SphereGeometry(0.065 * W, 10, 8), xform(0, BY(0.88), BZ(0.4), 0, 0, 0, 1, 1, 0.5), GOLD);
+  } else if (outfit === "tablier") {
+    // Tablier clair de village, noue a la taille, avec poche et bretelles.
+    b.add(new THREE.CylinderGeometry(0.34 * W * WA, 0.42 * W * WA, 0.52 * H, 18, 1, true, -0.55, 1.1), xform(0, BY(0.3), BZ(0.02)), PALE);
+    b.add(new THREE.BoxGeometry(0.34 * W, 0.26 * H, 0.04 * W), xform(0, BY(0.72), BZ(0.3)), PALE);
+    for (const side of [-1, 1]) {
+      b.add(new THREE.BoxGeometry(0.05 * W, 0.34 * H, 0.04 * W), xform(side * 0.12 * W, BY(0.95), BZ(0.2)), PALE);
+    }
+    b.add(new THREE.BoxGeometry(0.16 * W, 0.1 * H, 0.03 * W), xform(0, BY(0.32), BZ(0.36)), GOLD);
+  } else if (outfit === "manteau") {
+    // Manteau de givre : cape fermee et chaude, col de fourrure blanche et flocons dores.
+    b.add(new THREE.CylinderGeometry(0.3 * W * topW, 0.52 * W * WA, 0.95 * H, 20, 1, true), xform(0, BY(0.6), 0), FROST_EDGE);
+    b.add(new THREE.TorusGeometry(0.24 * W * topW, 0.075 * W, 8, 20), xform(0, BY(1.05), 0, Math.PI / 2, 0, 0), FROST_CORE);
+    for (let i = 0; i < 5; i += 1) {
+      const a = -0.5 + i * 0.25;
+      b.add(
+        new THREE.SphereGeometry(0.035 * W, 8, 6),
+        xform(Math.sin(a) * 0.42 * W * WA, BY(0.42 + (i % 2) * 0.16), Math.cos(a) * 0.42 * W * WA * 0.55 + BZ(0.18)),
+        GOLD,
+      );
+    }
+  } else if (outfit === "kimono") {
+    // Kimono d'aurore : manches larges, col croise et large obi dore.
+    for (const side of [-1, 1]) {
+      b.add(new THREE.BoxGeometry(0.2 * W, 0.44 * H, 0.26 * W), xform(side * 0.42 * W, BY(0.78), BZ(0.0), 0, 0, side * -0.16), robe);
+    }
+    addBar(b, [BX(-0.15), BY(1.02), BZ(0.22)], [BX(0.02), BY(0.66), BZ(0.36)], 0.05 * W, sash);
+    addBar(b, [BX(0.15), BY(1.02), BZ(0.22)], [BX(-0.02), BY(0.68), BZ(0.36)], 0.05 * W, PALE);
+    b.add(new THREE.CylinderGeometry(0.37 * W * WA, 0.4 * W * WA, 0.2 * H, 20, 1, true), xform(0, BY(0.62), 0), sash);
+    b.add(new THREE.TorusGeometry(0.375 * W * WA, 0.03 * W, 8, 20), xform(0, BY(0.62), 0, Math.PI / 2, 0, 0), GOLD);
+    // Petites fleurs d'aurore dans le bas du kimono.
+    for (let i = 0; i < 6; i += 1) {
+      const a = -0.9 + i * 0.36;
+      b.add(
+        new THREE.SphereGeometry(0.04 * W, 8, 6),
+        xform(Math.sin(a) * 0.44 * W * WA, BY(0.14 + (i % 2) * 0.1), Math.cos(a) * 0.44 * W * WA * 0.7 + 0.02),
+        BLOSSOM,
+      );
+    }
   }
 
   // --- Tete ---
@@ -520,6 +558,40 @@ function buildBodyBatch(look: KitsuneLook): EngravingBatch {
         );
       }
       b.add(unitSphere, xform(0, HY(0.2), HZ(0.288), 0, 0, 0, 0.05 * HD, 0.05 * HD, 0.04 * HD), FLOWER_ROSE);
+    } else if (hat === "capeline") {
+      // Capeline de paille : large bord plat, calotte bombee et ruban corail.
+      const straw = new THREE.Matrix4().makeTranslation(0, HY(0.24), HZ(-0.03));
+      straw.multiply(new THREE.Matrix4().makeRotationX(-0.12));
+      b.add(new THREE.CylinderGeometry(HS(0.62), HS(0.66), HS(0.045), 22), straw.clone().multiply(xform(0, HS(0), 0)), GOLD);
+      b.add(
+        new THREE.SphereGeometry(HS(0.27), 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5),
+        straw.clone().multiply(xform(0, HS(0.02), 0, 0, 0, 0, 1, 0.8, 1)),
+        GOLD,
+      );
+      b.add(new THREE.TorusGeometry(HS(0.3), HS(0.035), 8, 20), straw.clone().multiply(xform(0, HS(0.075), 0, Math.PI / 2, 0, 0)), TORII_RED);
+    } else if (hat === "bonnet") {
+      // Bonnet de neige : calotte douce bordee de fourrure, pompon sur le sommet.
+      b.add(
+        new THREE.SphereGeometry(HS(0.335), 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
+        xform(0, HY(0.1), HZ(-0.02), 0, 0, 0, 1, 0.95, 1),
+        FROST_EDGE,
+      );
+      b.add(new THREE.TorusGeometry(HS(0.315), HS(0.055), 8, 22), xform(0, HY(0.2), HZ(-0.02), Math.PI / 2, 0, 0), FROST_CORE);
+      b.add(unitSphere, xform(0, HY(0.44), HZ(-0.02), 0, 0, 0, 0.085 * HD, 0.085 * HD, 0.085 * HD), FROST_CORE);
+    } else if (hat === "chapeau_fete") {
+      // Chapeau de fete d'Akatsuki : petit chapeau rond corail, ruban dore et grelots.
+      const party = new THREE.Matrix4().makeTranslation(0, HY(0.27), HZ(-0.02));
+      party.multiply(new THREE.Matrix4().makeRotationX(-0.14));
+      b.add(new THREE.CylinderGeometry(HS(0.44), HS(0.47), HS(0.04), 22), party.clone().multiply(xform(0, HS(0), 0)), TORII_RED);
+      b.add(new THREE.CylinderGeometry(HS(0.27), HS(0.31), HS(0.24), 18), party.clone().multiply(xform(0, HS(0.13), 0)), TORII_RED);
+      b.add(new THREE.TorusGeometry(HS(0.295), HS(0.032), 8, 20), party.clone().multiply(xform(0, HS(0.11), 0, Math.PI / 2, 0, 0)), GOLD);
+      for (const side of [-1, 1]) {
+        b.add(
+          unitSphere,
+          party.clone().multiply(xform(side * HS(0.45), HS(0.02), 0, 0, 0, 0, 0.05 * HD, 0.05 * HD, 0.05 * HD)),
+          GOLD,
+        );
+      }
     }
   } else if (hat === "bandeau") {
     b.add(new THREE.TorusGeometry(HS(0.345), HS(0.045), 8, 20), xform(0, HY(0.14), 0, Math.PI / 2, 0, 0), sash);
@@ -681,6 +753,34 @@ function buildBodyBatch(look: KitsuneLook): EngravingBatch {
     // Patte de suspension : de la ceinture (droite) au bord du sac, avec boucle doree.
     addBar(b, [0.37 * W * WA, BY(0.665), BZ(0.2)], [pouchX - 0.095 * W, BY(0.525), pouchZ + 0.02 * W], 0.038 * W, WOOD_DARK);
     b.add(new THREE.TorusGeometry(0.05 * W, 0.02 * W, 6, 12), xform(pouchX - 0.095 * W, BY(0.54), pouchZ + 0.02 * W), GOLD);
+  } else if (accessory === "foulard") {
+    // Foulard de renard : tour de cou corail et deux pans qui retombent sur la poitrine.
+    b.add(new THREE.TorusGeometry(0.225 * W * topW, 0.062 * W, 10, 20), xform(0, BY(1.04), 0, Math.PI / 2, 0, 0), TORII_RED);
+    b.add(new THREE.BoxGeometry(0.11 * W, 0.34 * H, 0.035 * W), xform(0.14 * W, BY(0.86), BZ(0.24), -0.12, 0, 0.1), TORII_RED);
+    b.add(new THREE.BoxGeometry(0.09 * W, 0.26 * H, 0.03 * W), xform(0.24 * W, BY(0.9), BZ(0.2), -0.08, 0, 0.18), TORII_RED);
+  } else if (accessory === "moufles") {
+    // Moufles de neige : deux poches de fourrure claire autour des mains, bordees de blanc.
+    for (const side of [-1, 1]) {
+      b.add(new THREE.SphereGeometry(0.105 * W, 12, 10), xform(side * 0.48 * W, BY(0.63), BZ(0.03), 0, 0, 0, 1, 0.95, 1), FROST_EDGE);
+      b.add(new THREE.TorusGeometry(0.08 * W, 0.026 * W, 8, 14), xform(side * 0.485 * W, BY(0.7), BZ(0.03), Math.PI / 2, 0, 0), FROST_CORE);
+    }
+  } else if (accessory === "eventail") {
+    // Eventail d'aurore deploye dans la main, plumes rose et or.
+    const fx = 0.58 * W;
+    const fy = BY(0.74);
+    const fz = BZ(0.16);
+    const fan = new THREE.Matrix4().makeTranslation(fx, fy, fz);
+    fan.multiply(new THREE.Matrix4().makeRotationZ(-0.5));
+    fan.multiply(new THREE.Matrix4().makeRotationX(0.25));
+    for (let i = 0; i < 5; i += 1) {
+      const a = -0.55 + i * 0.275;
+      b.add(
+        new THREE.BoxGeometry(0.035 * W, 0.3 * H, 0.022 * W),
+        fan.clone().multiply(xform(Math.sin(a) * 0.14 * H, 0.15 * H, Math.cos(a) * 0.03 * H, 0, 0, -a)),
+        i % 2 === 0 ? TORII_RED : GOLD,
+      );
+    }
+    b.add(unitSphere, fan.clone().multiply(xform(0, 0, 0, 0, 0, 0, 0.03 * W, 0.03 * W, 0.03 * W)), GOLD_DEEP);
   }
 
   return b;

@@ -8,6 +8,8 @@ import {
   TEA_STEM, TEA_LEAF_1, TEA_LEAF_2, TEA_LEAF_3, TEA_BUD,
   CHIME_FRAME, CHIME_TUBE, CHIME_TUBE_ALT, MOON_PETAL, MOON_PETAL_DEEP, MOON_CORE,
   MIST_VEIL, MIST_VEIL_DEEP,
+  FROST_CORE, FROST_EDGE, FROST_BASE, MIRROR_STONE, MIRROR_FACE, MIRROR_GLOW,
+  SKY_LANTERN_PAPER, SKY_LANTERN_TRIM, DRUM_BODY, DRUM_SKIN, DRUM_RIM, DRUM_RIB, CACHE_RIBBON,
 } from "../../palette";
 
 /**
@@ -524,4 +526,205 @@ export function buildScroll(x: number, z: number): ScrollRig {
   b.add(new THREE.BoxGeometry(0.94, 0.07, 0.36), xform(0, 1.82, 0.07, 0.14, 0, 0), WOOD_DARK);
   group.add(b.build({ paperAmount: 0.64, groundNoise: 0, lineStrength: 1, rim: 1, outlineThickness: 0.026 }));
   return { group };
+}
+
+// --- Cristal de givre de Yukimura (Souffle de givre, q11) ------------------------------
+
+export function buildFrostCrystal(x: number, z: number): LitRig {
+  const group = new THREE.Group();
+  group.position.set(x, 0, z);
+  group.name = "frost-crystal";
+
+  const base = new EngravingBatch();
+  base.add(new THREE.CylinderGeometry(0.34, 0.46, 0.2, 9), xform(0, 0.1, 0), FROST_BASE);
+  base.add(new THREE.IcosahedronGeometry(0.2, 0), xform(0.24, 0.2, 0.12, 0, 0.4, 0, 1, 0.7, 1), FROST_BASE);
+  base.add(new THREE.IcosahedronGeometry(0.16, 0), xform(-0.22, 0.16, -0.14, 0, 0.2, 0, 1, 0.6, 1), FROST_BASE);
+  group.add(base.build({ paperAmount: 0.66, groundNoise: 0, lineStrength: 1, rim: 1, outlineThickness: 0.03 }));
+
+  const shards = new EngravingBatch();
+  shards.add(new THREE.ConeGeometry(0.17, 1.15, 5), xform(0, 0.74, 0, 0, 0.2, 0), FROST_EDGE, { toneShift: 0.15 });
+  shards.add(new THREE.ConeGeometry(0.12, 0.78, 5), xform(0.3, 0.54, 0.12, 0.2, 0.9, 0.28), FROST_CORE, { toneShift: 0.12 });
+  shards.add(new THREE.ConeGeometry(0.11, 0.66, 5), xform(-0.28, 0.48, -0.1, -0.15, 0.4, -0.3), FROST_EDGE, { toneShift: 0.08 });
+  shards.add(new THREE.ConeGeometry(0.09, 0.5, 5), xform(0.02, 0.4, -0.3, 0.3, 0.1, 0.22), FROST_CORE, { toneShift: 0.1 });
+  const shardGroup = shards.build({ paperAmount: 0.4, groundNoise: 0, lineStrength: 0.9, rim: 0.6, outlineThickness: 0.028, emissive: 0.08 });
+  group.add(shardGroup);
+  const mesh = surfaceMesh(shardGroup);
+
+  const glow = createGlowSprite(1.9);
+  glow.position.set(0, 0.9, 0);
+  glow.visible = false;
+  group.add(glow);
+
+  const setLit = (lit: boolean) => {
+    const u = mesh.material as THREE.ShaderMaterial;
+    u.uniforms.uEmissive.value = lit ? 0.82 : 0.08;
+    u.uniforms.uTone.value = lit ? 0.42 : 0;
+    u.uniforms.uShade.value = lit ? 0.25 : 1;
+    glow.visible = lit;
+  };
+  setLit(false);
+  return { group, setLit, glow };
+}
+
+// --- Miroir d'aurore d'Akatsuki (Eclat de miroir, q12) ---------------------------------
+
+export function buildMirrorStone(x: number, z: number): LitRig {
+  const group = new THREE.Group();
+  group.position.set(x, 0, z);
+  group.name = "mirror-stone";
+
+  const frame = new EngravingBatch();
+  frame.add(new THREE.CylinderGeometry(0.4, 0.5, 0.18, 10), xform(0, 0.09, 0), MIRROR_STONE);
+  frame.add(new THREE.BoxGeometry(0.18, 0.62, 0.16), xform(0, 0.48, 0), MIRROR_STONE);
+  frame.add(new THREE.TorusGeometry(0.4, 0.075, 8, 18), xform(0, 1.24, 0), MIRROR_STONE);
+  frame.add(new THREE.SphereGeometry(0.09, 8, 6), xform(0, 1.76, 0), MIRROR_STONE);
+  group.add(frame.build({ paperAmount: 0.64, groundNoise: 0, lineStrength: 1, rim: 1, outlineThickness: 0.03 }));
+
+  const face = new EngravingBatch();
+  face.add(new THREE.CylinderGeometry(0.36, 0.36, 0.06, 20), xform(0, 1.24, 0, Math.PI / 2, 0, 0), MIRROR_FACE, { toneShift: 0.18 });
+  face.add(new THREE.TorusGeometry(0.14, 0.025, 6, 12), xform(0, 1.24, 0.04), MIRROR_GLOW, { toneShift: 0.2 });
+  const faceGroup = face.build({ paperAmount: 0.34, groundNoise: 0, lineStrength: 0.8, rim: 0.5, outlineThickness: 0.024, emissive: 0.04 });
+  group.add(faceGroup);
+  const mesh = surfaceMesh(faceGroup);
+
+  const glow = createGlowSprite(2.0);
+  glow.position.set(0, 1.24, 0);
+  glow.visible = false;
+  group.add(glow);
+
+  const setLit = (lit: boolean) => {
+    const u = mesh.material as THREE.ShaderMaterial;
+    u.uniforms.uEmissive.value = lit ? 0.88 : 0.04;
+    u.uniforms.uTone.value = lit ? 0.46 : 0;
+    u.uniforms.uShade.value = lit ? 0.2 : 1;
+    glow.visible = lit;
+  };
+  setLit(false);
+  return { group, setLit, glow };
+}
+
+// --- Lanterne celeste (Lueur d'aurore, q13) --------------------------------------------
+
+export function buildSkyLantern(x: number, z: number): LitRig {
+  const group = new THREE.Group();
+  group.position.set(x, 0, z);
+  group.name = "sky-lantern";
+
+  const post = new EngravingBatch();
+  post.add(new THREE.CylinderGeometry(0.07, 0.1, 0.16, 8), xform(0, 0.08, 0), STONE_DARK);
+  post.add(new THREE.CylinderGeometry(0.045, 0.065, 1.95, 7), xform(0, 1.05, 0), WOOD_DARK);
+  post.add(new THREE.BoxGeometry(0.56, 0.06, 0.06), xform(0.24, 1.98, 0), WOOD_DARK);
+  group.add(post.build({ paperAmount: 0.66, groundNoise: 0, lineStrength: 1, rim: 1, outlineThickness: 0.03 }));
+
+  const lantern = new EngravingBatch();
+  lantern.add(new THREE.CylinderGeometry(0.2, 0.16, 0.44, 12), xform(0.46, 1.68, 0), SKY_LANTERN_PAPER, { toneShift: 0.16 });
+  lantern.add(new THREE.TorusGeometry(0.2, 0.03, 6, 14), xform(0.46, 1.9, 0, Math.PI / 2, 0, 0), SKY_LANTERN_TRIM);
+  lantern.add(new THREE.TorusGeometry(0.16, 0.03, 6, 14), xform(0.46, 1.46, 0, Math.PI / 2, 0, 0), SKY_LANTERN_TRIM);
+  lantern.add(new THREE.CylinderGeometry(0.02, 0.02, 0.2, 5), xform(0.46, 1.92, 0), SKY_LANTERN_TRIM);
+  const lanternGroup = lantern.build({ paperAmount: 0.34, groundNoise: 0, lineStrength: 0.8, rim: 0.4, outlineThickness: 0.024, emissive: 0.04 });
+  group.add(lanternGroup);
+  const mesh = surfaceMesh(lanternGroup);
+
+  const glow = createGlowSprite(2.1);
+  glow.position.set(0.46, 1.68, 0);
+  glow.visible = false;
+  group.add(glow);
+
+  const setLit = (lit: boolean) => {
+    const u = mesh.material as THREE.ShaderMaterial;
+    u.uniforms.uEmissive.value = lit ? 0.9 : 0.04;
+    u.uniforms.uTone.value = lit ? 0.48 : -0.05;
+    u.uniforms.uShade.value = lit ? 0.15 : 1;
+    glow.visible = lit;
+  };
+  setLit(false);
+  return { group, setLit, glow };
+}
+
+// --- Tambour de fete (Melodie du tambour, q15/q16) --------------------------------------
+
+export function buildFestivalDrum(x: number, z: number): LitRig {
+  const group = new THREE.Group();
+  group.position.set(x, 0, z);
+  group.name = "festival-drum";
+
+  const stand = new EngravingBatch();
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      stand.add(new THREE.BoxGeometry(0.1, 0.62, 0.1), xform(sx * 0.42, 0.31, sz * 0.24, sz * 0.09, 0, -sx * 0.09), WOOD_DARK);
+    }
+  }
+  stand.add(new THREE.BoxGeometry(1.02, 0.09, 0.56), xform(0, 0.62, 0), WOOD);
+  group.add(stand.build({ paperAmount: 0.66, groundNoise: 0, lineStrength: 1, rim: 1, outlineThickness: 0.03 }));
+
+  const drum = new EngravingBatch();
+  drum.add(new THREE.CylinderGeometry(0.42, 0.42, 0.5, 16), xform(0, 1.02, 0, Math.PI / 2, 0, 0), DRUM_BODY, { toneShift: 0.1 });
+  drum.add(new THREE.CylinderGeometry(0.4, 0.4, 0.04, 16), xform(0, 1.02, 0.26, Math.PI / 2, 0, 0), DRUM_SKIN, { toneShift: 0.14 });
+  drum.add(new THREE.CylinderGeometry(0.4, 0.4, 0.04, 16), xform(0, 1.02, -0.26, Math.PI / 2, 0, 0), DRUM_SKIN, { toneShift: 0.14 });
+  drum.add(new THREE.TorusGeometry(0.4, 0.035, 6, 16), xform(0, 1.02, 0.29), DRUM_RIM);
+  drum.add(new THREE.TorusGeometry(0.4, 0.035, 6, 16), xform(0, 1.02, -0.29), DRUM_RIM);
+  drum.add(new THREE.TorusGeometry(0.43, 0.025, 6, 16), xform(0, 1.02, 0), DRUM_RIB);
+  const drumGroup = drum.build({ paperAmount: 0.46, groundNoise: 0, lineStrength: 0.9, rim: 0.6, outlineThickness: 0.028, emissive: 0.05 });
+  group.add(drumGroup);
+  const mesh = surfaceMesh(drumGroup);
+
+  const glow = createGlowSprite(2.0);
+  glow.position.set(0, 1.02, 0);
+  glow.visible = false;
+  group.add(glow);
+
+  const setLit = (lit: boolean) => {
+    const u = mesh.material as THREE.ShaderMaterial;
+    u.uniforms.uEmissive.value = lit ? 0.78 : 0.05;
+    u.uniforms.uTone.value = lit ? 0.42 : 0;
+    u.uniforms.uShade.value = lit ? 0.25 : 1;
+    glow.visible = lit;
+  };
+  setLit(false);
+  return { group, setLit, glow };
+}
+
+// --- Cachette secrete (Flair du familier, q12/q14) ---------------------------------------
+
+export interface CacheRig {
+  group: THREE.Group;
+  setDug(dug: boolean): void;
+  glow: THREE.Sprite;
+}
+
+export function buildCache(x: number, z: number): CacheRig {
+  const group = new THREE.Group();
+  group.position.set(x, 0, z);
+  group.name = "cache";
+
+  const mound = new EngravingBatch();
+  const blob = new THREE.IcosahedronGeometry(1, 1);
+  mound.add(blob, xform(0, 0.32, 0, 0, 0.2, 0, 0.62, 0.4, 0.58), BUSH_1);
+  mound.add(blob, xform(0.34, 0.26, 0.16, 0.3, 0.7, 0, 0.4, 0.3, 0.38), BUSH_2);
+  mound.add(blob, xform(-0.32, 0.28, -0.12, 0, 0.3, 0, 0.38, 0.28, 0.36), BUSH_3);
+  // Ruban colore qui depasse du feuillage : repere discret a flairer
+  mound.add(new THREE.BoxGeometry(0.1, 0.3, 0.04), xform(0.08, 0.62, 0.16, 0.24, 0.2, 0.28), CACHE_RIBBON);
+  group.add(mound.build({ paperAmount: 0.68, groundNoise: 0, lineStrength: 1, rim: 1, outlineThickness: 0.03 }));
+
+  const open = new EngravingBatch();
+  open.add(new THREE.CylinderGeometry(0.24, 0.18, 0.2, 10), xform(0, 0.1, 0), WOOD_DARK);
+  open.add(new THREE.CylinderGeometry(0.26, 0.26, 0.05, 10), xform(0, 0.23, 0, 0.16, 0, 0), WOOD);
+  open.add(new THREE.BoxGeometry(0.46, 0.05, 0.46), xform(-0.2, 0.2, 0, 0, 0.5, 0.9), WOOD);
+  const openGroup = open.build({ paperAmount: 0.66, groundNoise: 0, lineStrength: 1, rim: 1, outlineThickness: 0.028 });
+  openGroup.visible = false;
+  group.add(openGroup);
+
+  const glow = createGlowSprite(1.5);
+  glow.position.set(0, 0.55, 0);
+  glow.visible = false;
+  group.add(glow);
+
+  return {
+    group,
+    glow,
+    setDug(dug: boolean) {
+      openGroup.visible = dug;
+      glow.visible = dug;
+    },
+  };
 }

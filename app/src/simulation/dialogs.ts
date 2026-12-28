@@ -2,18 +2,23 @@ import {
   QUESTS,
   SHOP_BAIE_PRICE,
   SHOP_BELL_PRICE,
+  activeStepQuestForNpc,
+  currentQuestStep,
   itemCount,
   type GameState,
   type QuestId,
+  type ShopId,
 } from "./state";
 import { REVEAL_ZONES, type RevealZoneId } from "./exploration";
 
-/** Dialogues des habitants de Vicus Kitsune (arbre simple, actions interpretrees par le controleur). */
+/** Dialogues des habitants (arbre simple, actions interpretrees par le controleur). */
 
 export type DialogAction =
   | { type: "accept"; quest: QuestId }
   | { type: "turnin"; quest: QuestId }
-  | { type: "open_shop" }
+  /** Franchit l'etape de dialogue `step` d'une quete a etapes (objets remis au PNJ). */
+  | { type: "story"; quest: QuestId; step: number }
+  | { type: "open_shop"; shop?: ShopId }
   | { type: "open_animalerie" }
   | { type: "reveal"; zone: RevealZoneId }
   | { type: "forge_bell" }
@@ -47,6 +52,40 @@ export function buildDialog(npcId: string, state: GameState): DialogNode {
       next: node(text, [closeOption("Merci")]),
     };
   };
+
+  /** Etape de dialogue courante qui attend ce PNJ (quete a etapes), s'il y en a une. */
+  const activeStep = activeStepQuestForNpc(state, npcId);
+  const storyAction = (quest: QuestId, step: number): DialogAction => ({ type: "story", quest, step });
+
+  /**
+   * Enigme a choix multiples : bonne reponse -> action de quete et felicitations ;
+   * mauvaise reponse -> indice puis « Réessayer » (retour immediat a la meme enigme).
+   */
+  const riddle = (
+    text: string,
+    choices: string[],
+    correct: number,
+    hint: string,
+    successText: string,
+    action: DialogAction,
+  ): DialogNode => {
+    const success = node(successText, [closeOption("D'accord")]);
+    let retry: DialogNode | null = null;
+    const riddleNode: DialogNode = node(text, []);
+    retry = node(hint, [
+      { label: "Réessayer", primary: true, next: riddleNode },
+      closeOption("Plus tard"),
+    ]);
+    riddleNode.options = choices.map((label, i) =>
+      i === correct
+        ? { label, primary: true, action, next: success }
+        : { label, next: retry ?? closeOption("Plus tard") },
+    );
+    return riddleNode;
+  };
+
+  /** Rappel texte de l'etape en cours pour une quete a etapes active. */
+  const stepHint = (quest: QuestId): string => currentQuestStep(state, quest)?.step.text ?? "";
 
   switch (npcId) {
     case "sayuri": {
@@ -126,6 +165,94 @@ export function buildDialog(npcId: string, state: GameState): DialogNode {
           ],
         );
       }
+      // --- Nouvelle chaine (q11 a q16) : Sayuri donne q11, q15 et q16 ---
+      const q11 = state.quests.q11;
+      const q15 = state.quests.q15;
+      const q16 = state.quests.q16;
+      if (q11 === "available") {
+        return say(
+          "Le village de Yukimura, au nord des sources, m'a envoyé des nouvelles… J'ai une lettre à faire porter à l'Ancienne Yukino. Prends le sentier des sources, puis passe le grand torii de Yukimura. Accepteras-tu ?",
+          [
+            { label: "J'accepte : « La lettre pour Yukimura »", primary: true, action: { type: "accept", quest: "q11" } },
+            closeOption("Plus tard"),
+          ],
+        );
+      }
+      if (q11 === "active") {
+        return say(`Pour la lettre pour Yukimura : ${stepHint("q11")}.`, [closeOption("J'y vais")]);
+      }
+      if (q11 === "ready") {
+        return say(
+          "Te voilà de retour des villages du nord et de l'est ! Les cristaux de givre de Yukimura sont entre de bonnes mains.",
+          [
+            {
+              label: "Terminer : « La lettre pour Yukimura »",
+              primary: true,
+              action: { type: "turnin", quest: "q11" },
+              next: node(
+                "Prends ces kobans. J'ai reçu une réponse de Yukino : elle a un sablier de givre à confier à l'Ancienne Hoshi, à Akatsuki. Retourne la voir à Yukimura !",
+                [closeOption("J'y vais")],
+              ),
+            },
+          ],
+        );
+      }
+      if (q15 === "available") {
+        return say(
+          "Les tambours de Yukimura et d'Akatsuki sont prêts, et le Grand Renard veille. Prépare la fête avec moi : fais vibrer les tambours des deux villages, puis allume la grande lanterne de la place. Tu veux bien ?",
+          [
+            { label: "J'accepte : « La fête des lanternes »", primary: true, action: { type: "accept", quest: "q15" } },
+            closeOption("Plus tard"),
+          ],
+        );
+      }
+      if (q15 === "active") {
+        return say(`Pour la fête des lanternes : ${stepHint("q15")}.`, [closeOption("J'y vais")]);
+      }
+      if (q15 === "ready") {
+        return say(
+          "La grande lanterne brille déjà comme un petit soleil ! La fête peut commencer.",
+          [
+            {
+              label: "Terminer : « La fête des lanternes »",
+              primary: true,
+              action: { type: "turnin", quest: "q15" },
+              next: node(
+                "Prends ces kobans. Il reste un dernier vœu à confier au Grand Renard : montre le cristal de givre aux deux Anciennes, fais vibrer les tambours du sanctuaire et allume la lanterne du vœu. Je te confie ce dernier secret.",
+                [closeOption("Avec joie")],
+              ),
+            },
+          ],
+        );
+      }
+      if (q16 === "available") {
+        return say(
+          "Le grand moment est venu : le vœu du Grand Renard. Présente le cristal de givre à Yukino et à Hoshi, fais vibrer les deux tambours du sanctuaire avec la Mélodie du tambour, puis allume la lanterne du vœu près du sanctuaire avec la Lueur d'aurore. Acceptes-tu ?",
+          [
+            { label: "J'accepte : « Le vœu du Grand Renard »", primary: true, action: { type: "accept", quest: "q16" } },
+            closeOption("Plus tard"),
+          ],
+        );
+      }
+      if (q16 === "active") {
+        return say(`Pour le vœu du Grand Renard : ${stepHint("q16")}.`, [closeOption("J'y vais")]);
+      }
+      if (q16 === "ready") {
+        return say(
+          "Le Grand Renard a entendu ton vœu… Le pays tout entier brille de sa lumière. Tu as ramené la paix et la joie à Vicus Kitsune, à Yukimura et à Akatsuki.",
+          [
+            {
+              label: "Terminer : « Le vœu du Grand Renard »",
+              primary: true,
+              action: { type: "turnin", quest: "q16" },
+              next: node(
+                "Merci, jeune kitsune. Grâce à toi, les villages sont réunis et la fête durera longtemps. Prends ces kobans : ils ne suffiront jamais à te remercier.",
+                [closeOption("Merci l'Ancienne Sayuri")],
+              ),
+            },
+          ],
+        );
+      }
       if (q3 !== "done") {
         return say(
           "Les lanternes brillent, le village revit. Si tu veux aider davantage, Tamako cherche quelqu'un pour un petit renardeau craintif.",
@@ -181,9 +308,9 @@ export function buildDialog(npcId: string, state: GameState): DialogNode {
         ? " Tu as déjà le bosquet de bambous sur ta vue."
         : " Tiens, j'ai marqué le bosquet de bambous sur ta vue : au nord-est, juste après le pont.";
       return node(
-        "Bienvenue à mon étal ! J'ai des baies sucrées pour amadouer les familiers, et un collier à grelot qui rend leur pouvoir plus vif.",
+        "Bienvenue à mon étal ! J'ai des baies sucrées pour amadouer les familiers, un collier à grelot qui rend leur pouvoir plus vif, et des vêtements à essayer avant d'acheter.",
         [
-          { label: "Voir la boutique", primary: true, action: { type: "open_shop" } },
+          { label: "Voir la boutique", primary: true, action: { type: "open_shop", shop: "kenta" } },
           {
             label: "Une rumeur ?",
             action: bosquetConnu ? undefined : { type: "reveal", zone: "bosquet" },
@@ -290,6 +417,16 @@ export function buildDialog(npcId: string, state: GameState): DialogNode {
 
     // --- Salon de thé du verger (ouest) : Yuzu ---
     case "yuzu": {
+      if (activeStep && activeStep.id === "q14") {
+        return riddle(
+          "Le Tambour d'or ? Hmmm… Les anciens disent qu'on le garde à l'ombre du grand arbre où veillent les braseros. Sauras-tu me dire où il se trouve ?",
+          ["Au sanctuaire du Grand Renard", "Au milieu du verger", "Sur la place de Vicus Kitsune"],
+          0,
+          "Indice : les braseros veillent au sanctuaire du Grand Renard, de l'autre côté du pont, dans le bois.",
+          "Exact ! Le grand arbre du sanctuaire garde le Tambour d'or. Va demander à Tetsu, le forgeron du bocage : il connaît cet arbre par cœur.",
+          storyAction("q14", activeStep.index),
+        );
+      }
       const q5 = state.quests.q5;
       if (q5 === "available") {
         return node(
@@ -407,6 +544,16 @@ export function buildDialog(npcId: string, state: GameState): DialogNode {
 
     // --- Forgeron du bocage (est) : Tetsu ---
     case "tetsu": {
+      if (activeStep && activeStep.id === "q14") {
+        return riddle(
+          "Le grand arbre du sanctuaire ? Tout le monde le connaît ici : les anciens l'appellent l'arbre sacré. Mais dis-moi, quel arbre veille sur le sanctuaire ?",
+          ["L'arbre sacré", "Un théier du verger", "Un bambou du bosquet"],
+          0,
+          "Indice : c'est l'arbre sacré, celui qui pousse au milieu du sanctuaire du Grand Renard.",
+          "C'est bien l'arbre sacré ! Haru, sur la colline aux carillons, sait où son feuillage cache le tambour. Va la voir.",
+          storyAction("q14", activeStep.index),
+        );
+      }
       const collineConnu = Boolean(state.flags.reveal_colline);
       const forgeOption: DialogOption | null = state.bellOwned
         ? null
@@ -498,6 +645,16 @@ export function buildDialog(npcId: string, state: GameState): DialogNode {
 
     // --- Colline aux carillons (est du bois) : Haru ---
     case "haru": {
+      if (activeStep && activeStep.id === "q14") {
+        return riddle(
+          "Le Tambour d'or ? Le vent m'a chuchoté qu'il dort dans une cachette de feuillage, tout au pied de l'arbre sacré, près du sanctuaire. Où faut-il le chercher ?",
+          ["Dans une cachette de feuillage, au pied de l'arbre sacré", "Sous les carillons de la colline", "Dans le puits du village"],
+          0,
+          "Indice : une cachette de feuillage, tout au pied de l'arbre sacré, près du sanctuaire. Approche-toi et utilise le Flair de ton familier (touche R).",
+          "Oui ! Une cachette de feuillage au pied de l'arbre sacré. Approche-toi avec ton familier et appuie sur R (Flair) pour la fouiller.",
+          storyAction("q14", activeStep.index),
+        );
+      }
       const q6 = state.quests.q6;
       if (q6 === "available") {
         return node(
@@ -532,12 +689,240 @@ export function buildDialog(npcId: string, state: GameState): DialogNode {
       );
     }
 
+    // --- Yukimura (nord, au-dela des sources) : Ancienne Yukino ---
+    case "yukino": {
+      const q11 = state.quests.q11;
+      const q12 = state.quests.q12;
+      if (activeStep && activeStep.id === "q11") {
+        return node("Une lettre de Sayuri ? Vite, donne-la-moi, je t'en prie.", [
+          {
+            label: "Remettre la lettre pour Yukimura",
+            primary: true,
+            action: storyAction("q11", activeStep.index),
+            next: node(
+              "Merci ! Sayuri m'écrit que les lanternes de Vicus brillent de nouveau. Ici, les cristaux de givre ont perdu leur éclat : approche-toi de l'un d'eux et lance le Souffle de givre (touche T ou bouton Souffle de givre) pour les glacer.",
+              [closeOption("J'y vais")],
+            ),
+          },
+        ]);
+      }
+      if (activeStep && activeStep.id === "q16") {
+        return node("Montre-moi ce cristal de givre… Il brille encore de la lumière des sources.", [
+          {
+            label: "Montrer le cristal de givre",
+            primary: true,
+            action: storyAction("q16", activeStep.index),
+            next: node("Emporte-le maintenant jusqu'à Akatsuki : l'Ancienne Hoshi doit le voir elle aussi.", [closeOption("J'y vais")]),
+          },
+        ]);
+      }
+      if (q11 === "locked" || q11 === "available") {
+        return node(
+          "Bienvenue à Yukimura, le village de la neige, au nord des sources. L'Ancienne Sayuri, de Vicus Kitsune, devait m'envoyer une lettre… Si tu la vois, dis-lui que je l'attends.",
+          [closeOption("Je lui dirai")],
+        );
+      }
+      if (q11 === "active") {
+        return node(`Pour la lettre pour Yukimura : ${stepHint("q11")}.`, [closeOption("Compris")]);
+      }
+      if (q11 === "ready") {
+        return node("Le cristal de givre est prêt ? Retourne vite voir l'Ancienne Sayuri à Vicus Kitsune, elle t'attend.", [closeOption("J'y vais")]);
+      }
+      if (q12 === "available") {
+        return node(
+          "Merci d'avoir porté ma lettre. J'ai un service à te demander : ce sablier de givre doit parvenir à l'Ancienne Hoshi, à Akatsuki, à l'est de la colline aux carillons. Là-bas, les miroirs d'aurore se sont assoupis et les tambours attendent la fête. Tu t'en charges ?",
+          [
+            { label: "J'accepte : « Le sablier de givre »", primary: true, action: { type: "accept", quest: "q12" } },
+            closeOption("Plus tard"),
+          ],
+        );
+      }
+      if (q12 === "active") {
+        return node(`Pour le sablier de givre : ${stepHint("q12")}.`, [closeOption("Compris")]);
+      }
+      if (q12 === "ready") {
+        return node(
+          "Tu as retrouvé la graine d'aurore ! Hoshi saura quoi en faire : elle prépare les lanternes célestes d'Akatsuki.",
+          [
+            {
+              label: "Terminer : « Le sablier de givre »",
+              primary: true,
+              action: { type: "turnin", quest: "q12" },
+              next: node("Prends ces kobans et ces baies. L'Ancienne Hoshi, à Akatsuki, avait encore besoin de toi : retourne la voir.", [closeOption("J'y vais")]),
+            },
+          ],
+        );
+      }
+      return node(
+        "Le village de Yukimura te dit merci, jeune kitsune. Les cristaux de givre brillent et les lanternes célestes décorent le ciel.",
+        [closeOption("Au revoir")],
+      );
+    }
+
+    // --- Yukimura : Tsuru, couturiere et marchande ---
+    case "tsuru": {
+      if (activeStep && activeStep.id === "q11") {
+        return node("Oh, un cristal de givre ! Je sais quoi en faire : une lanterne de fête comme celles d'Akatsuki. Tu me le confies ?", [
+          {
+            label: "Donner le cristal de givre",
+            primary: true,
+            action: storyAction("q11", activeStep.index),
+            next: node("Merci ! Porte le cristal restant à l'Ancienne Sayuri, à Vicus Kitsune : elle t'attend.", [closeOption("J'y vais")]),
+          },
+        ]);
+      }
+      return node(
+        "Bienvenue à l'échoppe de Tsuru ! J'ai des vêtements chauds pour l'hiver de Yukimura, et des baies de renard pour tes familiers.",
+        [
+          { label: "Voir la boutique", primary: true, action: { type: "open_shop", shop: "tsuru" } },
+          closeOption("Partir"),
+        ],
+      );
+    }
+
+    // --- Yukimura : Tobio, petit tambourinaire (quete q14) ---
+    case "tobio": {
+      const q14 = state.quests.q14;
+      if (q14 === "available") {
+        return node(
+          "Tu sais quoi ? Le Tambour d'or de la fête a disparu ! Personne ne sait où il est caché. Yuzu, Tetsu et Haru ont chacun une énigme à raconter… Tu m'aiderais à le retrouver ?",
+          [
+            { label: "J'accepte : « Le Tambour d'or »", primary: true, action: { type: "accept", quest: "q14" } },
+            closeOption("Plus tard"),
+          ],
+        );
+      }
+      if (q14 === "active") {
+        return node(`Pour retrouver le Tambour d'or : ${stepHint("q14")}.`, [closeOption("Je m'y mets")]);
+      }
+      if (q14 === "ready") {
+        return node("Tu l'as retrouvé ! Le Tambour d'or ! Il pourra résonner pour la fête !", [
+          {
+            label: "Terminer : « Le Tambour d'or »",
+            primary: true,
+            action: { type: "turnin", quest: "q14" },
+            next: node("Merci mille fois ! Prends ces kobans et ces baies. L'Ancienne Sayuri voulait te parler pour la fête, je crois !", [closeOption("Avec joie")]),
+          },
+        ]);
+      }
+      return node(
+        q14 === "done"
+          ? "Le Tambour d'or est prêt pour la fête ! J'apprends un nouveau rythme."
+          : "Quand la fête approchera, j'aurai besoin de toi pour retrouver le Tambour d'or de Yukimura.",
+        [closeOption("À bientôt")],
+      );
+    }
+
+    // --- Akatsuki (est, au-dela de la colline) : Ancienne Hoshi ---
+    case "hoshi": {
+      const q12 = state.quests.q12;
+      const q13 = state.quests.q13;
+      if (activeStep && activeStep.id === "q12") {
+        if (activeStep.index === 0) {
+          return node("Un sablier de givre envoyé par Yukino ! Il est encore froid comme la neige de là-bas. Merci, jeune kitsune.", [
+            {
+              label: "Remettre le sablier à Hoshi",
+              primary: true,
+              action: storyAction("q12", activeStep.index),
+              next: node(
+                "Ici, les miroirs d'aurore d'Akatsuki se sont assoupis. L'Éclat de miroir (touche Y ou bouton Éclat de miroir) peut les réveiller : approche-toi de l'un d'eux et lance-le.",
+                [closeOption("J'y vais")],
+              ),
+            },
+          ]);
+        }
+        return riddle(
+          "Tu as réveillé tous les miroirs ! Pour te remercier, je vais te confier un secret : la graine d'aurore qui manque à nos lanternes est cachée près de la vieille lanterne, à l'est d'Akatsuki. Où dois-tu la chercher ?",
+          ["Près de la vieille lanterne, à l'est d'Akatsuki", "Sous les carillons de la colline", "Au fond du verger de l'ouest"],
+          0,
+          "Indice : près de la vieille lanterne, à l'est d'Akatsuki. Approche-toi de la cachette et utilise le Flair de ton familier (touche R).",
+          "C'est exact ! Va fouiller cette cachette avec le Flair de ton familier (touche R) : la graine d'aurore t'y attend.",
+          storyAction("q12", activeStep.index),
+        );
+      }
+      if (activeStep && activeStep.id === "q16") {
+        return node("Ce cristal de givre… Il porte la lumière des sources et des neiges de Yukimura.", [
+          {
+            label: "Montrer le cristal de givre",
+            primary: true,
+            action: storyAction("q16", activeStep.index),
+            next: node("Le Grand Renard sera touché de ce présent. Retourne au sanctuaire avec le cristal.", [closeOption("J'y vais")]),
+          },
+        ]);
+      }
+      if (q13 === "available") {
+        return node(
+          "Grâce à toi, la graine d'aurore est sauvée ! Avec elle et deux feuilles de thé du verger, Sumire, notre marchande, fabriquera des lanternes célestes. Il faudra ensuite les allumer au-dessus d'Akatsuki et de Yukimura avec la Lueur d'aurore (touche U). Tu veux m'aider ?",
+          [
+            { label: "J'accepte : « Les lanternes célestes »", primary: true, action: { type: "accept", quest: "q13" } },
+            closeOption("Plus tard"),
+          ],
+        );
+      }
+      if (q13 === "active") {
+        return node(`Pour les lanternes célestes : ${stepHint("q13")}.`, [closeOption("J'y vais")]);
+      }
+      if (q13 === "ready") {
+        return node("Les lanternes célestes brillent au-dessus d'Akatsuki et de Yukimura ! Le ciel est une fête.", [
+          {
+            label: "Terminer : « Les lanternes célestes »",
+            primary: true,
+            action: { type: "turnin", quest: "q13" },
+            next: node("Prends ces kobans et ces baies. Le petit Tobio, à Yukimura, cherche quelqu'un pour le Tambour d'or : va le voir !", [closeOption("J'y vais")]),
+          },
+        ]);
+      }
+      return node(
+        q12 === "done"
+          ? "Akatsuki t'accueille, jeune kitsune. Nos lanternes célestes et nos tambours attendent la fête."
+          : "Akatsuki, le village de l'aurore, se dresse près de la colline aux carillons. L'Ancienne Hoshi garde ses miroirs et ses lanternes.",
+        [closeOption("Au revoir")],
+      );
+    }
+
+    // --- Akatsuki : Sumire, marchande d'etoffes ---
+    case "sumire": {
+      if (activeStep && activeStep.id === "q13") {
+        const hasGraine = itemCount(state, "graine") >= 1;
+        const hasThe = itemCount(state, "the") >= 2;
+        if (hasGraine && hasThe) {
+          return node("Une graine d'aurore et deux feuilles de thé ! Parfait : je vais en faire des lanternes célestes qui brilleront toute la nuit.", [
+            {
+              label: "Confier la graine et le thé",
+              primary: true,
+              action: storyAction("q13", activeStep.index),
+              next: node("Voilà ! Allume les trois lanternes célestes d'Akatsuki puis les deux de Yukimura avec la Lueur d'aurore (touche U).", [closeOption("J'y vais")]),
+            },
+          ]);
+        }
+        const missing = !hasGraine
+          ? "Il me manque la graine d'aurore : fouille la cachette près de la vieille lanterne avec le Flair de ton familier (touche R)."
+          : "Il me manque encore deux feuilles de thé : cueille-les sur les théiers du verger, à l'ouest de Vicus Kitsune.";
+        return node(`Pour les lanternes célestes : ${stepHint("q13")}. ${missing}`, [closeOption("J'y vais")]);
+      }
+      return node(
+        "Bienvenue chez Sumire ! J'ai des étoffes et des parures d'aurore à essayer : chapeau de fête, éventail et kimono d'Akatsuki.",
+        [
+          { label: "Voir la boutique", primary: true, action: { type: "open_shop", shop: "sumire" } },
+          closeOption("Partir"),
+        ],
+      );
+    }
+
+    // --- Akatsuki : Riku, apprenti musicien ---
+    case "riku": {
+      return node(
+        "Ici, c'est Akatsuki ! L'Ancienne Hoshi garde les miroirs d'aurore, près du grand torii. Quand les tambours résonneront, toute la colline les entendra !",
+        [closeOption("Merci Riku")],
+      );
+    }
+
     default:
       return node("…", [closeOption()]);
   }
 }
 
-/** Texte d'aide pour un PNJ (affiche dans l'invite d'interaction). */
+/** Marqueur de quete au-dessus d'un PNJ : quete a accepter, a rendre, ou etape a lui remettre. */
 export function npcHasQuestMarker(npcId: string, state: GameState): "quest" | "turnin" | null {
   for (const id of Object.keys(QUESTS) as QuestId[]) {
     const def = QUESTS[id];
@@ -545,6 +930,7 @@ export function npcHasQuestMarker(npcId: string, state: GameState): "quest" | "t
     if (state.quests[id] === "available") return "quest";
     if (state.quests[id] === "ready") return "turnin";
   }
+  if (activeStepQuestForNpc(state, npcId)) return "turnin";
   return null;
 }
 

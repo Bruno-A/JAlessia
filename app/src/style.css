@@ -486,6 +486,26 @@ input:focus-visible {
   color: #f2f4ff;
 }
 
+.btn-spell-givre {
+  background: linear-gradient(180deg, #5b9cc4, #3f7ea6);
+  color: #f2fbff;
+}
+
+.btn-spell-eclat {
+  background: linear-gradient(180deg, #c9974a, #a8782f);
+  color: #fff8ea;
+}
+
+.btn-spell-aurore {
+  background: linear-gradient(180deg, #c46f9a, #a4527d);
+  color: #fff3f8;
+}
+
+.btn-spell-melodie {
+  background: linear-gradient(180deg, #7a63b8, #5f4a9c);
+  color: #f5f1ff;
+}
+
 .btn-familiar {
   background: linear-gradient(180deg, #557594, #3f5d7a);
   color: #f4f1e6;
@@ -529,7 +549,8 @@ input:focus-visible {
 .hud-hint {
   position: absolute;
   left: 50%;
-  bottom: 16px;
+  /* Au-dessus de la rangee d'actions : avec sept sorts, les boutons occupent le bas de l'ecran. */
+  bottom: 94px;
   transform: translateX(-50%);
   font-size: 12.5px;
   color: rgba(36, 26, 18, 0.78);
@@ -547,7 +568,7 @@ input:focus-visible {
 .toast {
   position: absolute;
   left: 50%;
-  bottom: 94px;
+  bottom: 136px;
   transform: translate(-50%, 10px);
   opacity: 0;
   background: rgba(36, 26, 18, 0.92);
@@ -759,9 +780,11 @@ input:focus-visible {
 }
 
 /* ---------- Sac (inventaire) ---------- */
-/* Panneau plus large que les autres : le personnage, les 28 cases et la zone de
-   detail tiennent ensemble sans ascenseur en 1280x720 comme en 820x1180. */
-#panel-layer[data-kind="bag"] .panel {
+/* Sac, boutique et garde-robe : plus larges que les autres panneaux, le personnage,
+   les cases (ou les articles) tiennent ensemble sans ascenseur en 1280x720 comme en 820x1180. */
+#panel-layer[data-kind="bag"] .panel,
+#panel-layer[data-kind="shop"] .panel,
+#panel-layer[data-kind="dressing"] .panel {
   width: min(880px, 100%);
   max-height: calc(100% - 16px);
 }
@@ -927,6 +950,107 @@ button.bag-slot.is-selected {
   margin: 0 0 2px;
   font-family: var(--font-title);
   font-size: 16.5px;
+}
+
+/* Boutique et garde-robe : articles d'habillement et portrait d'essayage. */
+.shop-heading {
+  margin: 2px 0 0;
+  font-family: var(--font-title);
+  font-size: 15px;
+  color: var(--ink-soft);
+}
+
+.clothing-info {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.clothing-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.clothing-state {
+  margin-top: 3px;
+  font-weight: 600;
+}
+
+.shop-trial,
+.dressing-origin {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border: 1.5px dashed rgba(36, 26, 18, 0.4);
+  border-radius: 10px;
+  background: rgba(255, 250, 238, 0.5);
+}
+
+.shop-trial-label {
+  font-weight: 700;
+  color: #7a4a1c;
+}
+
+/* Journal : paliers de niveau (sorts et talents debloques a chaque niveau). */
+.perks-card {
+  border: 1.5px solid rgba(36, 26, 18, 0.35);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: rgba(255, 250, 238, 0.6);
+}
+
+.perks-title {
+  margin: 0 0 6px;
+  font-family: var(--font-title);
+  font-size: 16px;
+}
+
+.perks-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.perk-row {
+  display: grid;
+  grid-template-columns: 52px 20px 170px minmax(0, 1fr);
+  gap: 6px;
+  align-items: baseline;
+  font-size: 12.5px;
+  line-height: 1.3;
+  color: var(--ink-soft);
+}
+
+.perk-row.is-unlocked {
+  color: var(--ink);
+}
+
+.perk-row.is-unlocked .perk-glyph {
+  color: #7a4a1c;
+}
+
+.perk-level {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.perk-glyph {
+  text-align: center;
+}
+
+.perk-name {
+  font-weight: 700;
+}
+
+.perk-row:not(.is-unlocked) .perk-name {
+  font-weight: 600;
 }
 
 .help-grid {
@@ -1615,7 +1739,8 @@ body.creation-mode #viewport canvas:active {
   }
 
   .toast {
-    bottom: 104px;
+    /* Au-dessus de la barre d'actions, qui peut monter sur trois rangees avec sept sorts. */
+    bottom: 268px;
   }
 
   #hud-camera {
@@ -1634,6 +1759,17 @@ body.creation-mode #viewport canvas:active {
     right: 8px;
     bottom: 10px;
     gap: 8px;
+    /* Sept sorts a debloquer : la barre passe sur deux rangees et degage la rangee camera */
+    max-width: calc(100% - 292px);
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 6px;
+  }
+
+  .hud-spells {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: 376px;
   }
 
   .btn-action {

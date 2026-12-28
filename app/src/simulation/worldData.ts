@@ -7,7 +7,7 @@
 import {
   WALL, WALL_WARM, WALL_SAND, WALL_PEACH, ROOF_CORAL, ROOF_PEACH, ROOF_PEACH_LIGHT, ROOF_ROSE, ROOF_MINT, TORII_RED, LEAF, PINE,
   BLOSSOM, SACRED_LEAF, ROCK, ROCK_LIGHT, ROCK_DARK, MOUNTAIN_1, MOUNTAIN_2, MOUNTAIN_3, MOUNTAIN_4, FUR_ROUX, FUR_AMBRE,
-  FUR_CREAM, FUR_GREYLILAC, FUR_APRICOT, FUR_ARGENTE, ROBE_INDIGO, ROBE_MOUSSE, ROBE_ROSE, ROBE_TEAL, ROBE_PEACH, ROBE_TANGERINE,
+  FUR_CREAM, FUR_GREYLILAC, FUR_APRICOT, FUR_ARGENTE, ROBE_INDIGO, ROBE_MOUSSE, ROBE_ROSE, ROBE_TEAL, ROBE_PEACH, ROBE_TANGERINE, ROBE_PRUNE,
   SASH_GOLD, SASH_CREAM, SASH_SAND, SASH_ROSE,
 } from "../palette";
 
@@ -75,16 +75,24 @@ const VILLAGE_EST = { x: 31.5, z: 2.5, rx: 15, rz: 12 };
 const VILLAGE_OUEST = { x: -31.5, z: 4, rx: 14, rz: 12 };
 const SOURCES = { x: 1, z: -51.5, rx: 25, rz: 9.5 };
 const COLLINE = { x: 36.5, z: -29, rx: 13.5, rz: 12 };
+/** Village de neige, au nord des sources du Grand Renard. */
+const YUKIMURA = { x: 1, z: -79, rx: 15, rz: 12 };
+/** Village de l'aurore, a l'est de la colline aux carillons. */
+const AKATSUKI = { x: 62, z: -29, rx: 14, rz: 12 };
 /** Passages etroits entre deux zones (rectangle praticable). */
 const CORRIDORS = [
   // Bois -> sources du Grand Renard (entre les rochers -6.6,-36 et 1.8,-37.2)
   { x0: -4.3, x1: -0.4, z0: -43.2, z1: -35.8 },
   // Bois -> colline aux carillons (entre les rochers 23.4,-30.6 et 24.4,-24)
   { x0: 22.8, x1: 26.6, z0: -29.2, z1: -25.4 },
+  // Sources -> Yukimura (passe entre les sources et le village du nord)
+  { x0: -0.6, x1: 3.2, z0: -70.0, z1: -60.5 },
+  // Colline -> Akatsuki (a l'est de la colline aux carillons)
+  { x0: 48.5, x1: 56.0, z0: -31.2, z1: -26.8 },
 ];
 
 /** Bornes du suivi de camera (le personnage reste dans le monde agrandi). */
-export const CAMERA_BOUNDS = { minX: -46, maxX: 51.5, minZ: -62, maxZ: 17.5 };
+export const CAMERA_BOUNDS = { minX: -46, maxX: 77, minZ: -92, maxZ: 17.5 };
 
 /** Zones du territoire (memes ellipses que la jouabilite) pour la carte illustree. */
 export interface MapAreaDef {
@@ -102,6 +110,8 @@ export const MAP_AREAS: MapAreaDef[] = [
   { id: "ouest", ...VILLAGE_OUEST },
   { id: "sources", ...SOURCES },
   { id: "colline", ...COLLINE },
+  { id: "yukimura", ...YUKIMURA },
+  { id: "akatsuki", ...AKATSUKI },
 ];
 
 /** Passages etroits praticables (memes rectangles que la jouabilite), pour la carte. */
@@ -126,6 +136,8 @@ export const MAP_LABELS: MapLabelDef[] = [
   { id: "ouest", text: "Vergers de l'ouest", x: -31.0, z: -3.6, kind: "region" },
   { id: "sources", text: "Sources du Grand Renard", x: -3.5, z: -58.4, kind: "region" },
   { id: "colline", text: "Colline aux carillons", x: 36.5, z: -29.4, kind: "region" },
+  { id: "yukimura", text: "Yukimura", x: 1, z: -79.5, kind: "region" },
+  { id: "akatsuki", text: "Akatsuki", x: 62, z: -29.5, kind: "region" },
   { id: "sanctuaire", text: "Sanctuaire", x: 6, z: -32.2, kind: "place" },
   { id: "clairiere", text: "Clairière du renardeau", x: -12.4, z: -23.4, kind: "place" },
   { id: "bosquet", text: "Bosquet de bambous", x: 16.2, z: -30.6, kind: "place" },
@@ -181,6 +193,18 @@ export const BUILDINGS: BuildingDef[] = [
   { id: "serre", kind: "house", x: -36.8, z: -0.6, hw: 2.4, hd: 1.9, roof: ROOF_MINT, tint: WALL_PEACH },
   { id: "maison_ouest_1", kind: "house", x: -26.2, z: -1.4, hw: 2.0, hd: 1.8, roof: ROOF_PEACH, tint: WALL },
   { id: "maison_ouest_2", kind: "house", x: -40.2, z: 7.6, hw: 2.0, hd: 1.8, roof: ROOF_PEACH_LIGHT, tint: WALL_PEACH },
+  // Yukimura (village de neige, au nord des sources)
+  { id: "maison_yukino", kind: "house", x: -6.5, z: -84.5, hw: 2.3, hd: 2.0, roof: ROOF_CORAL, tint: WALL_WARM },
+  { id: "boutique_yukimura", kind: "stall", x: 7.2, z: -83.0, hw: 1.9, hd: 1.4, roof: ROOF_MINT, tint: WALL_SAND },
+  { id: "maison_neige_1", kind: "house", x: -9.6, z: -74.6, hw: 2.0, hd: 1.8, roof: ROOF_PEACH_LIGHT, tint: WALL_PEACH },
+  { id: "maison_neige_2", kind: "house", x: 9.8, z: -74.8, hw: 2.0, hd: 1.8, roof: ROOF_PEACH, tint: WALL },
+  { id: "maison_neige_3", kind: "house", x: -1.0, z: -87.6, hw: 2.2, hd: 1.7, roof: ROOF_PEACH_LIGHT, tint: WALL_SAND },
+  // Akatsuki (village de l'aurore, a l'est de la colline aux carillons)
+  { id: "maison_hoshi", kind: "house", x: 57.6, z: -37.0, hw: 2.3, hd: 2.0, roof: ROOF_CORAL, tint: WALL_WARM },
+  { id: "boutique_akatsuki", kind: "kiosk", x: 68.2, z: -34.0, hw: 2.1, hd: 1.6, roof: ROOF_ROSE, tint: WALL_SAND },
+  { id: "maison_aurore_1", kind: "house", x: 69.0, z: -23.6, hw: 2.0, hd: 1.8, roof: ROOF_PEACH_LIGHT, tint: WALL_PEACH },
+  { id: "maison_aurore_2", kind: "house", x: 56.8, z: -22.4, hw: 2.0, hd: 1.8, roof: ROOF_PEACH, tint: WALL },
+  { id: "maison_aurore_3", kind: "house", x: 63.6, z: -20.2, hw: 2.0, hd: 1.8, roof: ROOF_PEACH_LIGHT, tint: WALL_PEACH },
 ];
 
 export interface ToriiDef {
@@ -195,6 +219,10 @@ export interface ToriiDef {
 export const TORII: ToriiDef[] = [
   { x: 4, z: -10.2, span: 3.2, height: 4.3, tint: TORII_RED },
   { x: 6, z: -25.7, span: 2.8, height: 3.8, tint: TORII_RED },
+  // Entree de Yukimura (axe nord-sud : poteaux a gauche et a droite du sentier)
+  { x: 1.3, z: -66.8, span: 3.0, height: 4.0, tint: TORII_RED },
+  // Entree d'Akatsuki (axe est-ouest : torii tourne d'un quart de tour)
+  { x: 52.5, z: -29.0, span: 3.0, height: 4.0, rot: Math.PI / 2, tint: TORII_RED },
 ];
 
 export interface TreeDef {
@@ -248,6 +276,19 @@ export const TREES: TreeDef[] = [
   { x: 31.6, z: -31.8, scale: 0.95, kind: "blossom", tint: BLOSSOM },
   { x: 27.4, z: -34.6, scale: 1.0, kind: "pine", tint: PINE },
   { x: 40.4, z: -20.4, scale: 1.0, kind: "broad", tint: LEAF },
+  // Yukimura
+  { x: -13.0, z: -70.5, scale: 1.05, kind: "pine", tint: PINE },
+  { x: 13.6, z: -77.6, scale: 1.0, kind: "blossom", tint: BLOSSOM },
+  { x: -12.6, z: -76.0, scale: 1.0, kind: "broad", tint: LEAF },
+  { x: 14.0, z: -83.8, scale: 1.05, kind: "pine", tint: PINE },
+  { x: -2.0, z: -71.0, scale: 0.95, kind: "blossom", tint: BLOSSOM },
+  { x: 5.6, z: -70.6, scale: 1.0, kind: "pine", tint: PINE },
+  // Akatsuki
+  { x: 52.4, z: -35.6, scale: 1.0, kind: "pine", tint: PINE },
+  { x: 51.8, z: -23.0, scale: 0.95, kind: "blossom", tint: BLOSSOM },
+  { x: 73.2, z: -23.0, scale: 1.0, kind: "broad", tint: LEAF },
+  { x: 65.8, z: -36.8, scale: 1.0, kind: "blossom", tint: BLOSSOM },
+  { x: 62.4, z: -39.6, scale: 1.05, kind: "pine", tint: PINE },
 ];
 
 export interface BambooClusterDef {
@@ -345,6 +386,15 @@ export const ROCKS: RockDef[] = [
   { x: 48.6, z: -37.0, rx: 1.2, ry: 0.7, rz: 0.95, tint: ROCK },
   { x: 37.0, z: -39.2, rx: 1.3, ry: 0.75, rz: 1.0, tint: ROCK_LIGHT },
   { x: 25.4, z: -20.0, rx: 1.0, ry: 0.6, rz: 0.9, tint: ROCK },
+  // Bords de Yukimura
+  { x: -11.8, z: -84.4, rx: 1.2, ry: 0.7, rz: 1.0, tint: ROCK_LIGHT },
+  { x: 11.6, z: -84.2, rx: 1.1, ry: 0.65, rz: 0.95, tint: ROCK },
+  { x: 13.4, z: -75.2, rx: 1.1, ry: 0.6, rz: 0.9, tint: ROCK_LIGHT },
+  // Bords d'Akatsuki
+  { x: 51.6, z: -32.4, rx: 1.1, ry: 0.65, rz: 0.95, tint: ROCK_LIGHT },
+  { x: 72.4, z: -35.0, rx: 1.2, ry: 0.7, rz: 1.0, tint: ROCK },
+  { x: 60.4, z: -18.6, rx: 1.0, ry: 0.6, rz: 0.85, tint: ROCK_LIGHT },
+  { x: 74.4, z: -29.0, rx: 1.0, ry: 0.6, rz: 0.9, tint: ROCK },
 ];
 
 export interface DecorLanternDef {
@@ -375,6 +425,14 @@ export const DECOR_LANTERNS: DecorLanternDef[] = [
   // Colline aux carillons
   { x: 30.6, z: -28.6, lit: true },
   { x: 39.6, z: -30.8, lit: true },
+  // Yukimura
+  { x: -2.6, z: -76.4, lit: true },
+  { x: 4.8, z: -76.6, lit: true },
+  { x: 9.8, z: -81.2, lit: true },
+  // Akatsuki
+  { x: 58.2, z: -27.6, lit: true },
+  { x: 65.8, z: -26.8, lit: true },
+  { x: 67.2, z: -30.8, lit: true },
 ];
 
 /** Statues de renard (gardiennes). */
@@ -398,13 +456,13 @@ export interface MountainDef {
 }
 
 export const MOUNTAINS: MountainDef[] = [
-  { x: -30, z: -80, radius: 13, height: 20, tint: MOUNTAIN_1 },
-  { x: -6, z: -82, radius: 14, height: 24, tint: MOUNTAIN_2 },
-  { x: 22, z: -80, radius: 13, height: 26, tint: MOUNTAIN_2 },
-  { x: 46, z: -74, radius: 12, height: 22, tint: MOUNTAIN_2 },
-  { x: 72, z: -44, radius: 12, height: 24, tint: MOUNTAIN_4 },
-  { x: 66, z: -8, radius: 11, height: 18, tint: MOUNTAIN_1 },
-  { x: 68, z: 24, radius: 12, height: 15, tint: MOUNTAIN_3 },
+  { x: -30, z: -86, radius: 13, height: 20, tint: MOUNTAIN_1 },
+  { x: -8, z: -106, radius: 14, height: 24, tint: MOUNTAIN_2 },
+  { x: 20, z: -108, radius: 13, height: 26, tint: MOUNTAIN_2 },
+  { x: 44, z: -92, radius: 13, height: 22, tint: MOUNTAIN_2 },
+  { x: 90, z: -50, radius: 12, height: 24, tint: MOUNTAIN_4 },
+  { x: 92, z: -12, radius: 11, height: 18, tint: MOUNTAIN_1 },
+  { x: 80, z: 12, radius: 12, height: 15, tint: MOUNTAIN_3 },
   { x: 42, z: 34, radius: 12, height: 18, tint: MOUNTAIN_2 },
   { x: 12, z: 38, radius: 12, height: 16, tint: MOUNTAIN_1 },
   { x: -14, z: 38, radius: 12, height: 18, tint: MOUNTAIN_2 },
@@ -412,7 +470,8 @@ export const MOUNTAINS: MountainDef[] = [
   { x: -62, z: 8, radius: 12, height: 17, tint: MOUNTAIN_1 },
   { x: -58, z: -30, radius: 12, height: 18, tint: MOUNTAIN_2 },
   { x: -44, z: -64, radius: 13, height: 20, tint: MOUNTAIN_2 },
-  { x: 60, z: -54, radius: 15, height: 24, tint: MOUNTAIN_4 },
+  { x: 48, z: -70, radius: 14, height: 24, tint: MOUNTAIN_4 },
+  { x: 90, z: -68, radius: 13, height: 22, tint: MOUNTAIN_4 },
 ];
 
 // --- PNJ -------------------------------------------------------------------------
@@ -591,6 +650,88 @@ export const NPCS: NpcDef[] = [
     tails: 1,
     hat: "kasa",
   },
+  // --- Habitants de Yukimura (nord) ---
+  {
+    id: "yukino",
+    name: "Ancienne Yukino",
+    role: "Ancienne de Yukimura",
+    x: -6.5,
+    z: -81.2,
+    facing: 0,
+    fur: FUR_ARGENTE,
+    robe: ROBE_INDIGO,
+    sash: SASH_CREAM,
+    tails: 3,
+    hat: "none",
+  },
+  {
+    id: "tsuru",
+    name: "Tsuru",
+    role: "Couturière de Yukimura",
+    x: 7.2,
+    z: -80.4,
+    facing: 0,
+    fur: FUR_CREAM,
+    robe: ROBE_ROSE,
+    sash: SASH_GOLD,
+    tails: 2,
+    hat: "bandeau",
+  },
+  {
+    id: "tobio",
+    name: "Tobio",
+    role: "Petit tambourinaire",
+    x: 2.4,
+    z: -77.6,
+    facing: 0,
+    fur: FUR_AMBRE,
+    robe: ROBE_TANGERINE,
+    sash: SASH_CREAM,
+    tails: 1,
+    hat: "none",
+    scale: 0.82,
+  },
+  // --- Habitants d'Akatsuki (est) ---
+  {
+    id: "hoshi",
+    name: "Ancienne Hoshi",
+    role: "Ancienne d'Akatsuki",
+    x: 57.6,
+    z: -34.6,
+    facing: 0,
+    fur: FUR_CREAM,
+    robe: ROBE_TEAL,
+    sash: SASH_GOLD,
+    tails: 3,
+    hat: "none",
+  },
+  {
+    id: "sumire",
+    name: "Sumire",
+    role: "Marchande d'étoffes",
+    x: 68.2,
+    z: -31.6,
+    facing: 0,
+    fur: FUR_ROUX,
+    robe: ROBE_PRUNE,
+    sash: SASH_GOLD,
+    tails: 2,
+    hat: "bandeau",
+  },
+  {
+    id: "riku",
+    name: "Riku",
+    role: "Apprenti musicien",
+    x: 62.8,
+    z: -25.0,
+    facing: 0,
+    fur: FUR_GREYLILAC,
+    robe: ROBE_MOUSSE,
+    sash: SASH_SAND,
+    tails: 1,
+    hat: "kasa",
+    scale: 0.85,
+  },
 ];
 
 // --- Cibles de quete et recoltes -----------------------------------------------------
@@ -665,6 +806,60 @@ export const SOURCE_LANTERNS: Vec2[] = [
   { x: -15.4, z: -45.8 },
   { x: 14.0, z: -44.8 },
   { x: 21.0, z: -52.0 },
+];
+
+/** Cristaux de givre de Yukimura (Givre : quetes q11 et suivantes). */
+export const FROST_CRYSTALS: Vec2[] = [
+  { x: -11.4, z: -81.6 },
+  { x: 11.4, z: -86.2 },
+  { x: 4.6, z: -86.3 },
+];
+
+/** Miroirs d'aurore d'Akatsuki (Eclat : quete q12). */
+export const MIRROR_STONES: Vec2[] = [
+  { x: 53.6, z: -34.4 },
+  { x: 72.6, z: -31.8 },
+  { x: 65.4, z: -39.0 },
+];
+
+/** Lanternes celestes : 0-1 a Yukimura, 2-4 a Akatsuki (Aurore : quete q13). */
+export const SKY_LANTERNS: Vec2[] = [
+  { x: -10.0, z: -86.6 },
+  { x: 12.4, z: -80.6 },
+  { x: 51.8, z: -25.6 },
+  { x: 73.4, z: -24.6 },
+  { x: 61.6, z: -37.4 },
+];
+
+/** Tambours : 0-1 a Yukimura, 2-3 a Akatsuki, 4-5 au sanctuaire (Melodie : quetes q15 et q16). */
+export const FESTIVAL_DRUMS: Vec2[] = [
+  { x: -3.4, z: -73.0 },
+  { x: 3.8, z: -84.0 },
+  { x: 60.2, z: -22.6 },
+  { x: 71.8, z: -27.6 },
+  { x: 9.4, z: -32.8 },
+  { x: -1.8, z: -34.2 },
+];
+
+/** Grande lanterne de la fete, sur la place de Vicus Kitsune (Aurore : quete q15). */
+export const FESTIVAL_LANTERN: Vec2 = { x: 2.2, z: -0.8 };
+
+/** Lanterne du voeu, pres du sanctuaire (Aurore : quete q16). */
+export const WISH_LANTERN: Vec2 = { x: 3.4, z: -33.4 };
+
+/** Cachettes secretes a fouiller avec le Flair du familier (talent niveau 3). */
+export type CacheKind = "baies" | "tambour" | "cristal" | "graine";
+export interface CacheDef {
+  id: string;
+  x: number;
+  z: number;
+  reward: CacheKind;
+}
+export const CACHES: CacheDef[] = [
+  { id: "cache_village", x: 4.2, z: 9.6, reward: "baies" },
+  { id: "cache_sanctuaire", x: 8.6, z: -34.6, reward: "tambour" },
+  { id: "cache_yukimura", x: -12.4, z: -79.4, reward: "cristal" },
+  { id: "cache_akatsuki", x: 64.4, z: -27.2, reward: "graine" },
 ];
 
 // --- Chemins (pour le rendu des sentiers) ---------------------------------------------
@@ -779,6 +974,56 @@ export const PATHS: Vec2[][] = [
     { x: 38.2, z: -29.2 },
     { x: 42.6, z: -30.4 },
   ],
+  // Sources du Grand Renard -> Yukimura (tout au nord)
+  [
+    { x: 3.6, z: -49.9 },
+    { x: 3.0, z: -54.0 },
+    { x: 2.6, z: -58.0 },
+    { x: 2.0, z: -62.0 },
+    { x: 1.3, z: -66.4 },
+    { x: 1.2, z: -70.0 },
+    { x: 1.0, z: -74.0 },
+    { x: 1.0, z: -77.5 },
+  ],
+  // Yukimura : place -> Ancienne Yukino
+  [
+    { x: 1.0, z: -77.5 },
+    { x: -2.4, z: -79.2 },
+    { x: -6.2, z: -80.2 },
+  ],
+  // Yukimura : place -> Tsuru
+  [
+    { x: 1.0, z: -77.5 },
+    { x: 4.0, z: -79.0 },
+    { x: 7.0, z: -79.6 },
+  ],
+  // Colline aux carillons -> Akatsuki (a l'est)
+  [
+    { x: 42.6, z: -30.4 },
+    { x: 46.4, z: -29.6 },
+    { x: 50.0, z: -29.2 },
+    { x: 52.5, z: -29.0 },
+    { x: 56.0, z: -29.0 },
+    { x: 60.0, z: -28.6 },
+    { x: 63.0, z: -28.4 },
+  ],
+  // Akatsuki : rue -> Ancienne Hoshi
+  [
+    { x: 60.0, z: -28.6 },
+    { x: 58.4, z: -31.2 },
+    { x: 57.6, z: -34.0 },
+  ],
+  // Akatsuki : rue -> Sumire
+  [
+    { x: 63.0, z: -28.4 },
+    { x: 65.6, z: -29.6 },
+    { x: 68.2, z: -31.4 },
+  ],
+  // Akatsuki : rue -> Riku
+  [
+    { x: 63.0, z: -28.4 },
+    { x: 62.8, z: -25.6 },
+  ],
 ];
 
 // --- Collisions -------------------------------------------------------------------
@@ -792,8 +1037,12 @@ export function buildColliders(): { circles: CircleCollider[]; rects: RectCollid
   }
   for (const t of TORII) {
     const half = t.span / 2;
-    circles.push({ x: t.x - half, z: t.z, r: 0.28, kind: "torii" });
-    circles.push({ x: t.x + half, z: t.z, r: 0.28, kind: "torii" });
+    // Un torii tourne (rot non nul) place ses poteaux le long de l'axe local X.
+    const rot = t.rot ?? 0;
+    const ox = Math.cos(rot) * half;
+    const oz = -Math.sin(rot) * half;
+    circles.push({ x: t.x - ox, z: t.z - oz, r: 0.28, kind: "torii" });
+    circles.push({ x: t.x + ox, z: t.z + oz, r: 0.28, kind: "torii" });
   }
   for (const tree of TREES) {
     circles.push({ x: tree.x, z: tree.z, r: tree.kind === "sacred" ? 1.25 : 0.42 * tree.scale, kind: "tree" });
@@ -820,6 +1069,14 @@ export function buildColliders(): { circles: CircleCollider[]; rects: RectCollid
   for (const f of MOON_FLOWERS) circles.push({ x: f.x, z: f.z, r: 0.32, kind: "moonflower" });
   for (const l of SOURCE_LANTERNS) circles.push({ x: l.x, z: l.z, r: 0.32, kind: "lantern" });
   circles.push({ x: SOURCE_POND.x, z: SOURCE_POND.z, r: SOURCE_POND.r, kind: "pond" });
+  // Nouveaux villages : cibles des sorts et cachettes
+  for (const c of FROST_CRYSTALS) circles.push({ x: c.x, z: c.z, r: 0.42, kind: "crystal" });
+  for (const m of MIRROR_STONES) circles.push({ x: m.x, z: m.z, r: 0.42, kind: "mirror" });
+  for (const s of SKY_LANTERNS) circles.push({ x: s.x, z: s.z, r: 0.36, kind: "skylantern" });
+  for (const d of FESTIVAL_DRUMS) circles.push({ x: d.x, z: d.z, r: 0.5, kind: "drum" });
+  circles.push({ x: FESTIVAL_LANTERN.x, z: FESTIVAL_LANTERN.z, r: 0.32, kind: "lantern" });
+  circles.push({ x: WISH_LANTERN.x, z: WISH_LANTERN.z, r: 0.32, kind: "lantern" });
+  for (const c of CACHES) circles.push({ x: c.x, z: c.z, r: 0.5, kind: "cache" });
   for (const n of NPCS) circles.push({ x: n.x, z: n.z, r: 0.4, kind: "npc" });
 
   return { circles, rects };
@@ -836,6 +1093,8 @@ function insideAnyZone(x: number, z: number): boolean {
   if (inEllipse(x, z, VILLAGE_OUEST)) return true;
   if (inEllipse(x, z, SOURCES)) return true;
   if (inEllipse(x, z, COLLINE)) return true;
+  if (inEllipse(x, z, YUKIMURA)) return true;
+  if (inEllipse(x, z, AKATSUKI)) return true;
   for (const c of CORRIDORS) {
     if (x >= c.x0 && x <= c.x1 && z >= c.z0 && z <= c.z1) return true;
   }

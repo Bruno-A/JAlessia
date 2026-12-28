@@ -379,7 +379,8 @@ export function buildStaticWorld(): WorldRender {
 
   // ---------- Sol ----------
   const ground = new EngravingBatch();
-  ground.add(new THREE.PlaneGeometry(180, 180), xform(0, 0, 0, -Math.PI / 2, 0, 0), GROUND, { toneShift: -0.04, outline: false });
+  // Sol agrandi pour couvrir Yukimura (nord) et Akatsuki (est) jusqu'aux montagnes.
+  ground.add(new THREE.PlaneGeometry(300, 300), xform(16, 0, -38, -Math.PI / 2, 0, 0), GROUND, { toneShift: -0.04, outline: false });
 
   // Place du village
   ground.add(new THREE.CircleGeometry(4.6, 40), xform(0, 0.018, 1.5, -Math.PI / 2, 0, 0), GROUND_PLAZA, { toneShift: -0.1, outline: false });
@@ -404,7 +405,7 @@ export function buildStaticWorld(): WorldRender {
   }
 
   // Berges de la riviere
-  ground.add(riverRibbonGeometry(W.riverZ, -90, 90, W.RIVER_HALF_WIDTH + 0.55, 0.014, 2), new THREE.Matrix4(), GROUND_BANK, {
+  ground.add(riverRibbonGeometry(W.riverZ, -120, 120, W.RIVER_HALF_WIDTH + 0.55, 0.014, 2), new THREE.Matrix4(), GROUND_BANK, {
     toneShift: -0.13,
     outline: false,
   });
@@ -429,7 +430,7 @@ export function buildStaticWorld(): WorldRender {
     toneShift: -0.02,
     seed: 2.1,
   });
-  const water = new THREE.Mesh(riverRibbonGeometry(W.riverZ, -90, 90, W.RIVER_HALF_WIDTH + 0.05, 0.045, 1.5), waterMat);
+  const water = new THREE.Mesh(riverRibbonGeometry(W.riverZ, -120, 120, W.RIVER_HALF_WIDTH + 0.05, 0.045, 1.5), waterMat);
   water.name = "water";
   water.frustumCulled = false;
   group.add(water);
@@ -508,10 +509,10 @@ export function buildStaticWorld(): WorldRender {
   const tuft = new THREE.ConeGeometry(0.035, 0.26, 5);
   let placed = 0;
   let attempts = 0;
-  while (placed < 430 && attempts < 7000) {
+  while (placed < 760 && attempts < 13000) {
     attempts += 1;
-    const x = -46 + rand() * 98;
-    const z = -63 + rand() * 80;
+    const x = -47 + rand() * 125;
+    const z = -93 + rand() * 110;
     if (!W.canStand(x, z, 0.05)) continue;
     if (distToPaths(x, z) < 1.25) continue;
     if (Math.hypot(x - 0, z - 1.5) < 4.9) continue;
@@ -532,10 +533,10 @@ export function buildStaticWorld(): WorldRender {
   const flower = new THREE.SphereGeometry(0.055, 6, 5);
   let flowers = 0;
   attempts = 0;
-  while (flowers < 160 && attempts < 5000) {
+  while (flowers < 280 && attempts < 9000) {
     attempts += 1;
-    const x = -46 + rand() * 98;
-    const z = -63 + rand() * 80;
+    const x = -47 + rand() * 125;
+    const z = -93 + rand() * 110;
     if (!W.canStand(x, z, 0.05)) continue;
     if (distToPaths(x, z) < 1.15) continue;
     if (Math.hypot(x - 0, z - 1.5) < 4.9) continue;

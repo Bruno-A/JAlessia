@@ -1,6 +1,8 @@
 import {
   ACCESSORY_CHOICES,
   BODY_CHOICES,
+  CLOTHING,
+  CLOTHING_ORDER,
   EARS_CHOICES,
   EYE_CHOICES,
   FAMILIAR_SELL_PRICE,
@@ -8,6 +10,7 @@ import {
   FUR_CHOICES,
   HAT_CHOICES,
   ITEMS,
+  LEVEL_PERKS,
   MAX_ACTIVE_FAMILIARS,
   MAX_WARDROBE,
   OUTFIT_CHOICES,
@@ -16,9 +19,11 @@ import {
   QUEST_ORDER,
   ROBE_CHOICES,
   SASH_CHOICES,
+  SHOPS,
   SHOP_BAIE_PRICE,
   SHOP_BELL_PRICE,
   SPELL_IDS,
+  SPELL_UNLOCK,
   TAIL_CHOICES,
   activeFamiliars,
   addWardrobeEntry,
@@ -26,25 +31,32 @@ import {
   characterFromPreset,
   getObjectives,
   inactiveFamiliars,
+  isClothingId,
   itemCount,
   loadWardrobe,
   lookOfCharacter,
+  ownsClothing,
   removeWardrobeEntry,
+  shopStock,
   xpProgress,
   type CharacterInfo,
   type ChoiceDef,
+  type ClothingId,
+  type ClothingKind,
   type Familiar,
   type GameState,
   type ItemId,
   type OutfitLook,
+  type QuestDef,
   type QuestId,
   type QuestStatus,
+  type ShopId,
   type SpellId,
 } from "../simulation/state";
 import type { DialogNode } from "../simulation/dialogs";
 import { NPCS } from "../simulation/worldData";
 
-export type PanelKind = "journal" | "bag" | "familiars" | "settings" | "shop" | "animalerie";
+export type PanelKind = "journal" | "bag" | "familiars" | "settings" | "shop" | "animalerie" | "dressing";
 
 export interface UIHandlers {
   getState(): GameState | null;
@@ -66,6 +78,22 @@ export interface UIHandlers {
   recenterCamera(): void;
   dialogOption(index: number): void;
   buyItem(kind: "baie" | "grelot"): void;
+  /** Boutique de vetements actuellement ouverte (Kenta, Tsuru ou Sumire). */
+  getShop(): ShopId;
+  /** Vetement en cours d'essai (null si aucun). */
+  getTrial(): ClothingId | null;
+  /** Essaie un vetement sans l'acheter (portrait et personnage en jeu). */
+  tryClothing(id: ClothingId): void;
+  /** Arrete l'essai en cours. */
+  stopTrial(): void;
+  /** Achete un vetement en boutique. */
+  buyClothing(id: ClothingId): void;
+  /** Fait porter un vetement possede au personnage. */
+  equipClothing(id: ClothingId): void;
+  /** Remet la tenue d'origine du personnage. */
+  restoreOriginLook(): void;
+  /** Signale l'ouverture ou la fermeture d'un panneau (annule l'essai en quittant la boutique). */
+  panelChanged(kind: PanelKind | null): void;
   toggleFamiliar(uid: string): void;
   cyclePelage(uid: string): void;
   sellFamiliar(uid: string): void;
@@ -174,6 +202,38 @@ function objectiveRow(text: string, current: number, total: number, done: boolea
     li.append(badge);
   }
   return li;
+}
+
+/** Vrai si le personnage porte ce vetement (chapeau, tenue ou accessoire). */
+function isWorn(state: GameState, id: ClothingId): boolean {
+  const c = state.character;
+  return (c.hat as string) === id || (c.outfit as string) === id || (c.accessory as string) === id;
+}
+
+/** Resume lisible des vetements achetes portes (ou « tenue d'origine »). */
+function wornClothingSummary(state: GameState): string {
+  const c = state.character;
+  const names: string[] = [];
+  for (const worn of [c.hat, c.outfit, c.accessory]) {
+    if (isClothingId(worn)) names.push(CLOTHING[worn].name);
+  }
+  return names.length ? names.join(", ") : "tenue d'origine";
+}
+
+/** Ce qu'il reste a remplir pour debloquer une quete verrouillee. */
+function lockedQuestHint(state: GameState, def: QuestDef): string {
+  const conds: string[] = [];
+  if (def.minLevel !== undefined && state.level < def.minLevel) {
+    conds.push(`atteindre le niveau ${def.minLevel} (vous êtes niveau ${state.level})`);
+  }
+  if (def.after) {
+    for (const a of def.after) if (state.quests[a] !== "done") conds.push(`terminer « ${QUESTS[a].title} »`);
+  }
+  if (def.needsItem && itemCount(state, def.needsItem.id) < def.needsItem.count) {
+    conds.push(`avoir ${def.needsItem.count} ${ITEMS[def.needsItem.id].name} dans votre sac`);
+  }
+  if (conds.length === 0) return "Parlez aux habitants du village pour débloquer cette quête.";
+  return `Pour débloquer cette quête : ${conds.join(", ")}.`;
 }
 
 // --- Couleurs du personnage : conversions hex <-> HSL pour le selecteur libre ---
@@ -783,11 +843,10 @@ export function createUI(): UI {
   const questObjectives = byId("hud-quest-objectives");
   const interactBtn = byId<HTMLButtonElement>("btn-interact");
   const interactLabel = byId("btn-interact-label");
-  const spellButtons: Record<SpellId, { btn: HTMLButtonElement; cd: HTMLElement }> = {
-    feu: { btn: byId<HTMLButtonElement>("btn-spell-feu"), cd: byId("spell-cd-feu") },
-    souffle: { btn: byId<HTMLButtonElement>("btn-spell-souffle"), cd: byId("spell-cd-souffle") },
-    lueur: { btn: byId<HTMLButtonElement>("btn-spell-lueur"), cd: byId("spell-cd-lueur") },
-  };
+  const spellButtons = {} as Record<SpellId, { btn: HTMLButtonElement; cd: HTMLElement }>;
+  for (const id of SPELL_IDS) {
+    spellButtons[id] = { btn: byId<HTMLButtonElement>(`btn-spell-${id}`), cd: byId(`spell-cd-${id}`) };
+  }
   const familiarBtn = byId<HTMLButtonElement>("btn-familiar");
   const familiarCd = byId("familiar-cd");
   const recenterBtn = byId<HTMLButtonElement>("btn-recenter");
@@ -813,6 +872,7 @@ export function createUI(): UI {
   byId("btn-journal").addEventListener("click", () => openPanel("journal"));
   byId("btn-bag").addEventListener("click", () => openPanel("bag"));
   byId("btn-familiers").addEventListener("click", () => openPanel("familiars"));
+  byId("btn-dressing").addEventListener("click", () => openPanel("dressing"));
   byId("btn-settings").addEventListener("click", () => openPanel("settings"));
   byId("btn-rot-left").addEventListener("click", () => handlers.rotateCamera(-1));
   byId("btn-rot-right").addEventListener("click", () => handlers.rotateCamera(1));
@@ -840,6 +900,23 @@ export function createUI(): UI {
   const panelRenderers: Record<PanelKind, (state: GameState) => HTMLElement> = {
     journal: (state) => {
       const wrap = el("div", "stack");
+      // Paliers de niveau : chaque niveau apporte un sort ou un talent (annonce a la montee de niveau).
+      const perks = el("section", "perks-card");
+      perks.append(el("h3", "perks-title", `Paliers de niveau — vous êtes niveau ${state.level}`));
+      const perkList = el("ul", "perks-list");
+      for (const p of LEVEL_PERKS) {
+        const got = state.level >= p.level;
+        const li = el("li", `perk-row${got ? " is-unlocked" : ""}`);
+        li.append(
+          el("span", "perk-level", `Niv. ${p.level}`),
+          el("span", "perk-glyph", got ? p.glyph : "·"),
+          el("span", "perk-name", p.name),
+          el("span", "perk-desc", p.desc),
+        );
+        perkList.append(li);
+      }
+      perks.append(perkList);
+      wrap.append(perks);
       for (const id of QUEST_ORDER) {
         const def = QUESTS[id];
         const status = state.quests[id];
@@ -848,7 +925,7 @@ export function createUI(): UI {
         head.append(el("h3", "quest-entry-title", status === "locked" ? "? ? ?" : def.title), el("span", `chip chip-${status}`, STATUS_LABEL[status]));
         card.append(head);
         if (status === "locked") {
-          card.append(el("p", "muted", "Parlez aux habitants du village pour débloquer cette quête."));
+          card.append(el("p", "muted", lockedQuestHint(state, def)));
         } else {
           const meta = el("p", "muted", `Donneur : ${def.giverName} · ${def.summary}`);
           card.append(meta);
@@ -967,10 +1044,15 @@ export function createUI(): UI {
       add("Feu-follet (Sorcier)", "Bouton « Feu-follet » ou touche F — rallume les lanternes");
       add("Souffle (Sorcier)", "Bouton « Souffle » ou touche G — fait chanter les carillons et dissipe la brume");
       add("Lueur (Sorcier)", "Bouton « Lueur » ou touche H — fait éclore les fleurs de lune");
-      add("Pouvoir du familier", "Bouton « Familier » ou touche R — éveille les braseros");
+      add("Souffle de givre (niv. 2)", "Touche T — glace les cristaux de givre de Yukimura");
+      add("Éclat de miroir (niv. 4)", "Touche Y — réveille les miroirs d'aurore d'Akatsuki");
+      add("Lueur d'aurore (niv. 6)", "Touche U — allume les lanternes célestes et les lanternes de fête");
+      add("Mélodie du tambour (niv. 8)", "Touche B — fait vibrer les tambours de fête");
+      add("Pouvoir du familier", "Bouton « Familier » ou touche R — éveille les braseros ; au niveau 3, renifle et fouille les cachettes");
+      add("Boutiques", "Kenta (Vicus Kitsune), Tsuru (Yukimura), Sumire (Akatsuki) : vêtements à essayer avant achat");
       add("Caméra", "Boutons ⟲ ⟳ (+ / −) ou molette et pincement à deux doigts ; dézoomez jusqu'à la carte illustrée");
       add("Carte", "Sur la carte : touchez un lieu pour y envoyer le personnage, faites glisser pour déplacer la carte");
-      add("Menus", "Boutons Journal, Sac, Familiers, Paramètres (touches J, I, C, P)");
+      add("Menus", "Boutons Journal, Sac, Familiers, Garde-robe, Paramètres (touches J, I, C, O, P)");
       helpBody.append(
         controls,
         el(
@@ -1050,26 +1132,148 @@ export function createUI(): UI {
     },
 
     shop: (state) => {
-      const wrap = el("div", "stack");
-      wrap.append(el("p", "muted", `Boutique de Kenta — vous avez ${state.kobans} kobans.`));
-      const items: { name: string; price: number; desc: string; kind: "baie" | "grelot"; owned?: boolean }[] = [
-        { name: "Baie de renard", price: SHOP_BAIE_PRICE, desc: "Amadoue les familiers sauvages.", kind: "baie" },
-        { name: "Collier à grelot", price: SHOP_BELL_PRICE, desc: "Équipe votre familier : son pouvoir se recharge plus vite.", kind: "grelot", owned: state.bellOwned },
-      ];
-      for (const item of items) {
-        const card = el("article", "shop-item");
-        const info = el("div");
-        info.append(el("h3", "", `${item.name} — ${item.price} kobans`), el("p", "muted", item.desc));
-        if (item.kind === "baie") info.append(el("p", "muted", `Dans votre sac : ${itemCount(state, "baie")} baie(s).`));
-        const canBuy = !item.owned && state.kobans >= item.price;
-        const buyBtn = btn(item.owned ? "Déjà possédé" : canBuy ? "Acheter" : "Kobans insuffisants", `btn-${canBuy ? "primary" : "secondary"}`, () => {
-          if (canBuy) handlers.buyItem(item.kind);
-        });
-        buyBtn.disabled = !canBuy;
-        card.append(info, buyBtn);
-        wrap.append(card);
+      const shopId = handlers.getShop();
+      const shop = SHOPS[shopId];
+      const trial = handlers.getTrial();
+      const layout = el("div", "bag-layout");
+      const portrait = el("aside", "bag-portrait");
+      portrait.id = "bag-portrait";
+      portrait.setAttribute("aria-label", trial ? `Essayage : ${CLOTHING[trial].name}` : "Votre personnage");
+      layout.append(portrait);
+
+      const main = el("div", "bag-main");
+      main.append(el("p", "muted", `${shop.title} — vous avez ${state.kobans} kobans.`));
+      if (trial) {
+        const trialRow = el("div", "shop-trial");
+        trialRow.append(el("span", "shop-trial-label", `Essayage : ${CLOTHING[trial].name}`));
+        trialRow.append(btn("Retirer l'essai", "btn-secondary btn-small", () => handlers.stopTrial()));
+        main.append(trialRow);
       }
-      return wrap;
+
+      main.append(el("h3", "shop-heading", "Vêtements"));
+      const list = el("div", "stack-sm");
+      for (const id of shopStock(shopId)) {
+        const def = CLOTHING[id];
+        const owned = ownsClothing(state, id);
+        const worn = isWorn(state, id);
+        const card = el("article", "shop-item clothing-item");
+        const info = el("div", "clothing-info");
+        info.append(el("h3", "", `${def.name} — ${def.price} kobans`), el("p", "muted", def.desc));
+        info.append(
+          el(
+            "p",
+            "muted clothing-state",
+            owned
+              ? worn
+                ? "Porté actuellement"
+                : "Dans votre garde-robe"
+              : `Niveau ${def.minLevel} requis · ${trial === id ? "essai en cours" : "essayable avant achat"}`,
+          ),
+        );
+        const actions = el("div", "clothing-actions");
+        if (owned) {
+          const wearBtn = btn(worn ? "Porté" : "Porter", worn ? "btn-secondary" : "btn-primary", () => {
+            if (!worn) handlers.equipClothing(id);
+          });
+          wearBtn.disabled = worn;
+          actions.append(wearBtn);
+        } else {
+          const levelOk = state.level >= def.minLevel;
+          const canBuy = levelOk && state.kobans >= def.price;
+          const tryBtn = btn(trial === id ? "Essai en cours" : "Essayer", "btn-secondary", () => handlers.tryClothing(id));
+          tryBtn.disabled = trial === id || !levelOk;
+          const buyLabel = !levelOk
+            ? `Niveau ${def.minLevel} requis`
+            : state.kobans < def.price
+              ? "Kobans insuffisants"
+              : `Acheter (${def.price} kobans)`;
+          const buyBtn = btn(buyLabel, canBuy ? "btn-primary" : "btn-secondary", () => {
+            if (canBuy) handlers.buyClothing(id);
+          });
+          buyBtn.disabled = !canBuy;
+          actions.append(tryBtn, buyBtn);
+        }
+        card.append(info, actions);
+        list.append(card);
+      }
+      main.append(list);
+
+      if (shopId === "kenta") {
+        main.append(el("h3", "shop-heading", "Étal"));
+        const items: { name: string; price: number; desc: string; kind: "baie" | "grelot"; owned?: boolean }[] = [
+          { name: "Baie de renard", price: SHOP_BAIE_PRICE, desc: "Amadoue les familiers sauvages.", kind: "baie" },
+          { name: "Collier à grelot", price: SHOP_BELL_PRICE, desc: "Équipe votre familier : son pouvoir se recharge plus vite.", kind: "grelot", owned: state.bellOwned },
+        ];
+        for (const item of items) {
+          const card = el("article", "shop-item");
+          const info = el("div");
+          info.append(el("h3", "", `${item.name} — ${item.price} kobans`), el("p", "muted", item.desc));
+          if (item.kind === "baie") info.append(el("p", "muted", `Dans votre sac : ${itemCount(state, "baie")} baie(s).`));
+          const canBuy = !item.owned && state.kobans >= item.price;
+          const buyBtn = btn(item.owned ? "Déjà possédé" : canBuy ? "Acheter" : "Kobans insuffisants", `btn-${canBuy ? "primary" : "secondary"}`, () => {
+            if (canBuy) handlers.buyItem(item.kind);
+          });
+          buyBtn.disabled = !canBuy;
+          card.append(info, buyBtn);
+          main.append(card);
+        }
+      }
+      layout.append(main);
+      return layout;
+    },
+
+    dressing: (state) => {
+      const layout = el("div", "bag-layout");
+      const portrait = el("aside", "bag-portrait");
+      portrait.id = "bag-portrait";
+      portrait.setAttribute("aria-label", "Votre personnage");
+      layout.append(portrait);
+
+      const main = el("div", "bag-main");
+      main.append(el("p", "muted", `Garde-robe — kobans : ${state.kobans}. Les vêtements achetés en boutique se portent ici.`));
+      const originRow = el("div", "dressing-origin");
+      originRow.append(el("span", "muted", `Tenue actuelle : ${wornClothingSummary(state)}`));
+      originRow.append(btn("Tenue d'origine", "btn-secondary btn-small", () => handlers.restoreOriginLook()));
+      main.append(originRow);
+
+      const owned = CLOTHING_ORDER.filter((id) => ownsClothing(state, id));
+      if (owned.length === 0) {
+        main.append(
+          el(
+            "p",
+            "",
+            "Vous ne possédez encore aucun vêtement. Les boutiques de Kenta (Vicus Kitsune), Tsuru (Yukimura) et Sumire (Akatsuki) en vendent : essayez avant d'acheter.",
+          ),
+        );
+      } else {
+        const groups: { title: string; kind: ClothingKind }[] = [
+          { title: "Chapeaux", kind: "hat" },
+          { title: "Tenues", kind: "outfit" },
+          { title: "Accessoires", kind: "accessory" },
+        ];
+        for (const group of groups) {
+          const ids = owned.filter((id) => CLOTHING[id].kind === group.kind);
+          if (ids.length === 0) continue;
+          main.append(el("h3", "shop-heading", group.title));
+          const list = el("div", "stack-sm");
+          for (const id of ids) {
+            const def = CLOTHING[id];
+            const worn = isWorn(state, id);
+            const card = el("article", "shop-item clothing-item");
+            const info = el("div", "clothing-info");
+            info.append(el("h3", "", def.name), el("p", "muted", def.desc));
+            const wearBtn = btn(worn ? "Porté" : "Porter", worn ? "btn-secondary" : "btn-primary", () => {
+              if (!worn) handlers.equipClothing(id);
+            });
+            wearBtn.disabled = worn;
+            card.append(info, wearBtn);
+            list.append(card);
+          }
+          main.append(list);
+        }
+      }
+      layout.append(main);
+      return layout;
     },
 
     animalerie: (state) => {
@@ -1159,8 +1363,8 @@ export function createUI(): UI {
     const state = handlers.getState();
     if (!state) return;
     panelBody.replaceChildren(panelRenderers[panelKind](state));
-    // Le panneau Sac porte le portrait du personnage : le dessiner une fois le DOM en place.
-    if (panelKind === "bag") {
+    // Sac, boutique et garde-robe portent le portrait du personnage : le dessiner une fois le DOM en place.
+    if (panelKind === "bag" || panelKind === "shop" || panelKind === "dressing") {
       const host = panelBody.querySelector<HTMLElement>("#bag-portrait");
       if (host) handlers.attachBagPortrait(host);
     }
@@ -1178,22 +1382,26 @@ export function createUI(): UI {
       bag: "Sac",
       familiars: "Familiers",
       settings: "Paramètres",
-      shop: "Étal de Kenta",
+      shop: SHOPS[handlers.getShop()].title,
       animalerie: "Animalerie de Tamako",
+      dressing: "Garde-robe",
     };
     panelTitle.textContent = titles[kind];
     // Rendre la couche visible avant le rendu : au premier affichage du Sac, le portrait
     // du personnage est alors dessine a sa vraie taille (la couche masquee a une taille nulle).
     panelLayer.classList.remove("hidden");
+    if (bound) handlers.panelChanged(kind);
     rerenderPanel();
     panelBody.scrollTop = 0;
   }
 
   function closePanel(): void {
+    const wasOpen = panelKind !== null;
     panelKind = null;
     resetArmed = false;
     delete panelLayer.dataset.kind;
     panelLayer.classList.add("hidden");
+    if (bound && wasOpen) handlers.panelChanged(null);
   }
 
   function closeDialog(): void {
@@ -1304,8 +1512,10 @@ export function createUI(): UI {
       for (const id of SPELL_IDS) {
         const st = spellStates[id];
         const { btn, cd } = spellButtons[id];
+        const unlocked = state.level >= SPELL_UNLOCK[id];
+        btn.classList.toggle("hidden", !unlocked);
         btn.classList.toggle("is-dim", !st.ready);
-        btn.classList.toggle("is-target", st.target && st.ready);
+        btn.classList.toggle("is-target", unlocked && st.target && st.ready);
         cd.textContent = st.ready ? "" : "…";
       }
       const fam = handlers.getFamiliarAbility();

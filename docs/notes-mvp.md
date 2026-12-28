@@ -1164,6 +1164,84 @@ Demande de Bruno : un déplacement lancé depuis la carte ne doit plus s'arrête
 
 Non vérifié : la branche de repli « point atteignable le plus proche » (`reached = false`) n'a pas pu être déclenchée par un clic réel — toutes les zones praticables actuelles sont reliées entre elles (397 couples tirés au hasard : 0 non atteint) ; elle n'est couverte que par relecture du code. Tablette physique (tactile simulé par CDP) ; temps du premier clic mesurés en rendu logiciel headless (SwiftShader), non représentatifs d'un appareil réel ; téléphone 390×844 hors cible depuis la décision du 2026-12-27, plus testé ni capturé (la passe précédente l'avait mesuré et corrigé).
 
+### Deux villages kitsune, quêtes à étapes, niveaux 1 à 10, boutiques et garde-robe (2026-12-28, demande de Bruno)
+
+Demande de Bruno : deux nouveaux villages kitsune, l'un au nord au-delà des Sources du Grand Renard, l'autre à l'est au-delà de la Colline aux carillons, chacun avec habitants, quêtes et boutique ; des quêtes plus compliquées sans chronomètre (chaînes de plusieurs étapes entre villages, objets à transporter, conditions à remplir, énigmes ou indices lisibles pour enfants avec réessai immédiat) ; des niveaux portés à 10, chaque palier apportant un sort ou une capacité visible ; une boutique dans chaque village y compris Vicus Kitsune, avec chapeaux, tenues et accessoires contre des kobans, essayage avant achat et écran Garde-robe ; des vêtements visibles en jeu et dans le Sac. Cible inchangée : bureau 1280×720 (souris) et tablette 820×1180 (tactile) ; téléphone 390×844 hors cible (décision du 2026-12-27). Tout ce qui était validé reste inchangé : style pastel à contours et hachures, Sac, carte illustrée, vue décalée et recentrage, trajet depuis la carte, hibou volant, arrivée stabilisée, visage `hero`, menu Paramètres, absence de son, garde-robe de tenues enregistrées (`WARDROBE_KEY`), sorts historiques (Feu-follet, Souffle, Lueur) non verrouillés, sauvegardes `version: 1`.
+
+**Ce qui est ajouté**
+
+- **Monde** (`app/src/simulation/worldData.ts`) :
+  - *Yukimura* (x 1 ; z −79 ; 15 × 12), village sous la neige au nord des sources : maison de l'Ancienne Yukino, échoppe de Tsuru (toit menthe), trois maisons de neige, torii d'entrée, lanternes ; Ancienne Yukino, Tsuru et Tobio ;
+  - *Akatsuki* (x 62 ; z −29 ; 14 × 12), village des lanternes à l'est de la colline : maison de l'Ancienne Hoshi, boutique de Sumire (toit rose), trois maisons, torii, lanternes célestes ; Ancienne Hoshi, Sumire et Riku ;
+  - deux couloirs praticables : Sources → Yukimura (x −0,6..3,2 ; z −70..−60,5) et Colline → Akatsuki (x 48,5..56 ; z −31,2..−26,8) ; bornes caméra `CAMERA_BOUNDS` : x −46..77, z −92..17,5 ;
+  - cibles des nouveaux sorts : 3 cristaux de givre (Yukimura), 3 miroirs d'aurore (Akatsuki), 5 lanternes célestes (2 à Yukimura, 3 à Akatsuki), 6 tambours de fête (2 à Yukimura, 2 à Akatsuki, 2 au sanctuaire), la grande lanterne de la fête (place du village) et la lanterne du vœu (près du sanctuaire) ; quatre cachettes : village (3 baies avec Grand flair), sanctuaire (Tambour d'or), Yukimura (cristal de givre), Akatsuki (graine d'aurore) ;
+  - carte illustrée étendue (`app/src/ui/mapView.ts` : `VIEW_MIN_X = −48, VIEW_MAX_X = 78, VIEW_MIN_Z = −95, VIEW_MAX_Z = 18` ; libellés « Yukimura » et « Akatsuki »), sol et éparpillement élargis.
+- **PNJ** (six nouveaux, même modèle et mêmes règles que les quinze existants, aucun `hero`) : Ancienne Yukino (ancienne de Yukimura), Tsuru (couturière, échoppe de Yukimura), Tobio (petit tambourinaire, q14), Ancienne Hoshi (ancienne d'Akatsuki), Sumire (marchande d'étoffes, boutique d'Akatsuki), Riku (apprenti musicien, sans quête).
+- **Objets** (`ITEMS`) : Cristal de givre, Graine d'aurore, Tambour d'or, Lettre pour Yukimura, Sablier de givre, Lanterne de la fête.
+- **Quêtes q11 à q16** (total 16), chaînes à étapes (`steps` : étape automatique sur cible ou cachette, dialogue de PNJ, objets remis, compteur x/y), conditions de niveau (`minLevel`), de quête préalable (`after`) et d'objet à posséder (`needsItem`, non consommé), objets remis à l'acceptation (`gives`) ; aucune impasse, aucun chronomètre :
+  - q11 « La lettre pour Yukimura » (Ancienne Sayuri, niveau 3, après q4) : remettre la lettre à l'Ancienne Yukino → glacer les 3 cristaux au Souffle de givre (T) → apporter un cristal à Tsuru → revenir voir Sayuri ; 40 kobans, 200 XP, 1 baie ;
+  - q12 « Le sablier de givre » (Ancienne Yukino, niveau 4, après q11) : remettre le sablier à l'Ancienne Hoshi → réveiller les 3 miroirs d'aurore à Éclat de miroir (Y) → énigme d'Hoshi (3 choix, indice, « Réessayer ») → fouiller la cachette d'Akatsuki au Flair (R) → revenir voir Yukino ; 50 kobans, 260 XP, 2 baies ;
+  - q13 « Les lanternes célestes » (Ancienne Hoshi, niveau 6, après q12, demande 1 graine d'aurore) : cueillir 2 feuilles de thé au verger → les apporter avec la graine à Sumire → allumer les 3 lanternes célestes d'Akatsuki à Lueur d'aurore (U) → les 2 de Yukimura → revenir voir Hoshi ; 60 kobans, 280 XP, 2 baies ;
+  - q14 « Le Tambour d'or » (Tobio, niveau 7, après q13) : trois énigmes (Yuzu au salon de thé, Tetsu au bocage, Haru sur la colline) → fouiller la cachette au pied de l'arbre sacré au Flair (R) → revenir voir Tobio ; 65 kobans, 300 XP, 2 baies ;
+  - q15 « La fête des lanternes » (Ancienne Sayuri, niveau 8, après q14) : faire vibrer les 2 tambours de Yukimura à Mélodie du tambour (B) → les 2 d'Akatsuki → allumer la grande lanterne de la place à Lueur d'aurore (U) → revenir voir Sayuri ; 80 kobans, 340 XP, 2 baies ;
+  - q16 « Le vœu du Grand Renard » (Ancienne Sayuri, niveau 9, après q15, demande 1 cristal de givre, non consommé) : montrer le cristal à Yukino puis à Hoshi → faire vibrer les 2 tambours du sanctuaire (B) → allumer la lanterne du vœu (U) → revenir voir Sayuri ; 120 kobans, 420 XP.
+  - `QUEST_ORDER = q1..q16` ; « Aventure terminée ! » n'est plus déclenchée qu'à la seizième quête terminée (texte : « Toutes les quêtes de Vicus Kitsune, de Yukimura et d'Akatsuki sont accomplies. »).
+  - Énigmes : nœud `riddle` (`dialogs.ts`) ; mauvaise réponse → « Indice : … » et boutons « Réessayer » (retour au même choix) et « Plus tard » ; bonne réponse → phrase de félicitation et « D'accord » ; aucune consommation d'objet à une mauvaise réponse.
+- **Niveaux 1 à 10** (`MAX_LEVEL = 10`, `XP_THRESHOLDS = [0, 50, 130, 260, 450, 650, 880, 1130, 1400, 1700]`) ; chaque palier a un déblocage visible, annoncé dans la bannière « Niveau N atteint ! », listé dans le Journal et dans l'aide des Paramètres :
+  - niveau 2 : Souffle de givre (T) ;
+  - niveau 3 : Flair du familier (R) — le familier fouille les cachettes ;
+  - niveau 4 : Éclat de miroir (Y) ;
+  - niveau 5 : Récolte abondante — +1 herbe-lune, +1 feuille de thé et +1 cristal de givre à chaque récolte (pas les baies) ;
+  - niveau 6 : Lueur d'aurore (U) ;
+  - niveau 7 : Élan kitsune — déplacement ×1,10 et recharge du familier ×0,7 ;
+  - niveau 8 : Mélodie du tambour (B) ;
+  - niveau 9 : Grand flair — cachettes repérées 1,5 u plus loin et +1 baie par cachette ;
+  - niveau 10 : Bénédiction du Grand Renard — recharge des sorts et du familier ×0,75, halo doré autour du familier.
+  - Feu-follet, Souffle et Lueur restent disponibles au niveau 1 (`SPELL_UNLOCK`).
+- **Boutiques** (`SHOPS`, `shopStock`, `buyClothing`), une par village ; chaque article montre son prix et son niveau requis, avec « Essayer » et « Acheter » ; l'essai met la pièce sur le portrait du panneau et sur le personnage en jeu sans débiter de kobans, « Retirer l'essai » revient à la tenue réelle ; l'achat porte immédiatement la pièce (toast « Acheté et porté : … ») ; sous le niveau requis, les deux boutons sont désactivés (« Niveau N requis ») :
+
+| Boutique | Article | Type | Prix | Niveau |
+| --- | --- | --- | --- | --- |
+| Étal de Kenta (Vicus Kitsune) | Foulard de renard | accessoire | 16 | 1 |
+| Étal de Kenta | Capeline de paille | chapeau | 22 | 1 |
+| Étal de Kenta | Tablier de village | tenue | 30 | 1 |
+| Échoppe de Tsuru (Yukimura) | Moufles de neige | accessoire | 24 | 3 |
+| Échoppe de Tsuru | Bonnet de neige | chapeau | 30 | 3 |
+| Échoppe de Tsuru | Manteau de givre | tenue | 42 | 4 |
+| Boutique de Sumire (Akatsuki) | Chapeau de fête | chapeau | 38 | 5 |
+| Boutique de Sumire | Éventail d'aurore | accessoire | 30 | 5 |
+| Boutique de Sumire | Kimono d'aurore | tenue | 54 | 6 |
+
+  - L'étal de Kenta garde la baie de renard (6 kobans) et le collier à grelot forgé par Tetsu (2 baies).
+- **Garde-robe** (écran `dressing`, bouton du menu à cinq entrées ou touche O) : portrait du personnage, trois catégories (Chapeaux, Tenues, Accessoires), « Porter » sur chaque pièce achetée, « Porté » désactivé pour celle qui est en place, « Tenue d'origine » (bandeau, robe, aucun accessoire). La garde-robe de tenues enregistrées des Paramètres (sauvegarder / appliquer / supprimer) est inchangée.
+- **Rendu** : variantes de tenues, chapeaux et accessoires dans `kitsune.ts` (tablier, manteau, kimono, capeline, bonnet, chapeau de fête, foulard, moufles, éventail) et `dynamic.ts` (cristaux, miroirs, lanternes célestes, tambours, lanternes de fête et du vœu, cachettes) ; le personnage en jeu et le portrait du Sac reflètent la tenue portée.
+- **Exploration** (`app/src/simulation/exploration.ts`) : grille portée à 116 × 110 = 12 760 cases (`MASK_X0 = −72, MASK_Z0 = −117`) ; migration exacte des deux anciennes grilles (100 × 90 : décalage x 0, z 20 ; 72 × 74 : décalage x 12, z 34) ; zones révélées `yukimura` (1 ; −79 ; r 14) et `akatsuki` (62 ; −29 ; r 14).
+- **Chemin** (`app/src/simulation/pathfind.ts`) : grille `X0 = −46, Z0 = −93, NX = 250, NZ = 222`.
+- **Sauvegarde** : format `version: 1` inchangé ; `normalizeState` complète `ownedClothes` (liste vide) et `originLook` (bandeau, robe, sans accessoire), reconstruit la grille migrée et appelle `reconcileUnlocks`.
+- **Interface** : jusqu'à sept sorts dans `#hud-spells` (T, Y, U, B en plus de F, G, H ; en tablette 4 puis 3 par rangée) ; menu à cinq boutons (Journal, Sac, Familiers, Garde-robe, Paramètres) ; Journal avec quêtes à étapes, conditions et paliers de niveau ; aide des Paramètres à jour. Deux corrections après mesure : `.hud-hint` remonté au-dessus de la rangée d'actions (`bottom: 94px`) et `.toast` remonté (136 px en bureau, 268 px en tablette) pour ne plus passer sous la barre des sorts ; `.hud-spells` élargi à 376 px en tablette.
+
+**Vérifications réelles** (Chrome headless, build de production `vite preview` port 5186, profils neufs ; harnais CDP `chain2.mjs` et `ext-play2.mjs` ; souris réelle en 1280×720, tactile CDP en 820×1180) :
+
+- `tsc --noEmit` : 0 erreur ; `npm run build` : OK (`assets/index-33u40flV.js` 781,67 kB, gzip 213,35 kB ; `assets/index-BO2_Kl2J.css` 24,12 kB, gzip 5,91 kB ; `dist/index.html` 16,68 kB ; avant cette passe : JS 744,05 kB, gzip 199,50 kB ; CSS 22,99 kB).
+- Sonde hors navigateur (Node, modules `simulation/` compilés hors dépôt) : `SONDE OK`, 0 échec — 49 points importants avec approche praticable ; 5 trajets de référence (`village → Yukimura` 83,2 u, `village → Akatsuki` 83,4 u, `sources → Yukimura` 24,5 u, `colline → Akatsuki` 25,5 u, `Yukimura → Akatsuki` 103,7 u, 0 segment non praticable) ; 196 chemins tirés au hasard, 0 invalide, 0 non atteint ; migrations 100 × 90 et 72 × 74 exactes ; chaîne complète q1..q16 (q6..q10 simulées) jusqu'au niveau 10 ; conditions de niveau, d'objet et de prérequis ; sorts et talents par niveau ; boutiques, achats, essai/port, restauration, normalisation ; sauvegarde et ancienne sauvegarde `version: 1` ; dialogues, énigmes avec réessai et contrôles d'objets.
+- Parcours complet `chain2.mjs` (création, q1 réelle, état de fin de q4 injecté au niveau 3 avec 120 kobans, puis q11 à q16 en clics et touches réels, téléportation vers les PNJ et cibles, fouille des cachettes à la touche R, essayage/achat/garde-robe, Sac, Paramètres, carte agrandie, trajet depuis la carte, ancienne sauvegarde 100 × 90) : **181 contrôles, 0 échec, 0 erreur console** en 1280×720 (`desktop-chain2-report.json`, 27 captures) ; **181 contrôles, 0 échec, 0 erreur console** en 820×1180 (`tablet-chain2-report.json`, 27 captures). Détail bureau :
+  - départ : 3 sorts (Feu-follet, Souffle, Lueur) et 5 boutons de menu ; grille de 12 760 cases ; q1, q2, q5 ouvertes, q11 à q16 verrouillées ; HUD niveau 1 sans chevauchement (caméra 12..228, actions 922..1268) ;
+  - q1 : dialogue de Sayuri, trois lanternes au Feu-follet, retour, 40 XP, niveau 1 ;
+  - niveau 3 : Souffle de givre visible ; Étal de Kenta (Foulard 16, Capeline 22, Tablier 30, tous essayables et achetables, baie et collier présents) ; Échoppe de Tsuru (Manteau « Niveau 4 requis » désactivé, Bonnet essayable) ; Boutique de Sumire entièrement verrouillée (niveaux 5 et 6) ;
+  - q11 : lettre remise (sac : lettre 0), 3 cristaux glacés, 1 cristal donné à Tsuru (sac : 2 cristaux), bannière « Quête terminée ! » (+40 kobans, +200 XP, +1 baie), « Niveau 4 atteint ! — Éclat de miroir », q12 disponible, bouton Éclat de miroir apparu ; bannière « Zone révélée » pour Yukimura à l'acceptation ;
+  - q12 : sablier remis à Hoshi, 3 miroirs réveillés, énigme d'Hoshi (3 choix, indice, « Réessayer » revient au même texte, puis bonne réponse), cachette d'Akatsuki fouillée à la touche R réelle (`cache_3 = 1`, graine 1), bannière « Niveau 6 atteint ! — Récolte abondante · Lueur d'aurore », q13 disponible ; bannière « Zone révélée » pour Akatsuki à l'acceptation ;
+  - q13 : graine et 2 thés confiés à Sumire (sac : thé 2, graine 0), 3 lanternes célestes d'Akatsuki puis 2 de Yukimura à la Lueur d'aurore, bannière « Niveau 7 atteint ! — Élan kitsune », q14 disponible ;
+  - q14 : énigmes de Yuzu, Tetsu et Haru (3 choix, indice sur mauvaise réponse, « Réessayer », réussite), cachette du sanctuaire fouillée à la touche R (Tambour d'or), bannière « Niveau 8 atteint ! — Mélodie du tambour », q15 disponible, sept sorts visibles, HUD niveau 8 sans chevauchement (caméra 12..228, actions 432..1268) ;
+  - q15 : 2 tambours de Yukimura puis 2 d'Akatsuki à la Mélodie (touche B et bouton), grande lanterne allumée à la Lueur d'aurore, bannière « Niveau 9 atteint ! — Grand flair », q16 disponible ;
+  - q16 : cristal montré à Yukino puis Hoshi (sac : cristaux inchangés), 2 tambours du sanctuaire, lanterne du vœu allumée, bannière « Niveau 10 atteint ! — Bénédiction du Grand Renard » puis « Aventure terminée ! », 2 010 XP, niveau 10, 16 quêtes `done` ; cachette du village : +3 baies (Grand flair) ;
+  - boutiques (200 kobans injectés pour le test) : essai de la Capeline (affichage « capeline|robe|none », aucun achat, 200 kobans inchangés), « Retirer l'essai » revient à « bandeau|robe|none », essai puis achat → 178 kobans, capeline possédée et portée, toast « Acheté et porté : Capeline de paille (22 kobans). » ; achats du Foulard et du Tablier → 132 kobans, 3 pièces possédées, capeline, foulard et tablier portés ; garde-robe (touche O) : titre « Garde-robe », portrait, trois catégories, 3 pièces « Porté » désactivé, « Tenue d'origine » → bandeau, robe, aucun accessoire (3 pièces conservées), « Porter » sur le Foulard → accessoire `foulard`, portrait « bandeau|robe|foulard|… » ; Sac : portrait avec `foulard` en 7e champ ; Paramètres : garde-robe enregistrée intacte (4 rubriques), aide « Mélodie du tambour » présente ;
+  - carte agrandie : Yukimura et Akatsuki dans le cadre (571,4 ; 152,4) et (870,4 ; 397,6) sur 1280×720 ; clic sur la carte vers Yukimura (1 ; −76) : trajet passé, arrivée (1,00 ; −75,98) sans mouvement ;
+  - ancienne sauvegarde (grille 100 × 90, sans `ownedClothes` ni `originLook`) : rechargée par « Continuer », grille migrée à 12 760 cases, position, kobans et niveau conservés, 3 pièces possédées et tenue d'origine complétées, foulard toujours porté ;
+  - tablette 820×1180 : mêmes contrôles ; HUD niveau 1 mesuré caméra 8..242 / actions 436..812 (hauteur 78), HUD niveau 8 caméra 8..242 / actions 284..812 (hauteur 248 : interaction 588..716 et 7 sorts sur 2 rangées de 4 + 3).
+- Non-régression du parcours historique (`ext-play2.mjs`, 1280×720, souris réelle) : **164 contrôles, 0 échec** ; seule erreur console : `favicon.ico` 404 (préexistante) ; les dix quêtes q1 à q10 rejouées intégralement dans l'ordre (q5, q1, q2, q3, q4, q9, q6, q7, q10, q8), dialogues, sorts F/G/H (touches et boutons), hibou apprivoisé, 2 familiers actifs, collier forgé ; fin : 10 quêtes `done`, q11 disponible, q12 à q16 verrouillées, 382 kobans, 640 XP, niveau 5, sac { baie 3, herbe 6, thé 4 }, grille de 12 760 cases ; verger, bocage, sources et colline explorés, coin (−68 ; −82) non exploré ; aucune bannière « Aventure terminée ! » à la dixième quête.
+
+**Non vérifié** : tablette physique (tactile simulé par CDP) ; parcours historique rejoué en 1280×720 seulement (le tactile tablette n'est couvert que par `chain2.mjs`, qui rejoue q1 et q11 à q16 et non q2 à q10) ; premier clic et fluidité en rendu logiciel headless (SwiftShader), non représentatifs d'un appareil réel ; téléphone 390×844 hors cible depuis la décision du 2026-12-27.
+
 ### Non vérifié / limites connus
 
 - Pas de test sur tablette physique : le tactile est simulé (événements pointeur tactiles).
@@ -1384,4 +1462,58 @@ Non vérifié : la branche de repli « point atteignable le plus proche » (`rea
 | `304-trajet-village-colline-tablette-820x1180.png` | Tablette : arrivée au centre de la colline |
 | `305-repere-quete-masque-vergers-tablette-820x1180.png` | Tablette : carte au départ, vergers en parchemin nu, aucun repère de PNJ |
 | `306-repere-quete-affiche-apres-visite-tablette-820x1180.png` | Tablette : repère « quête disponible » de Yuzu affiché après visite des vergers |
+| `307-hud-niveau1-trois-sorts-1280x720.png` | Bureau : HUD niveau 1, trois sorts au départ (Feu-follet, Souffle, Lueur) et menu à cinq boutons |
+| `308-boutique-kenta-niveau1-1280x720.png` | Bureau : Étal de Kenta au niveau 3 (120 kobans), foulard, capeline et tablier essayables, étal baie et collier conservés |
+| `309-banniere-zone-revelee-yukimura-1280x720.png` | Bureau : bannière « Zone révélée » pour Yukimura à l'acceptation de q11 |
+| `310-village-yukimura-1280x720.png` | Bureau : Yukimura, échoppe de Tsuru, maisons de neige, torii et habitants (Ancienne Yukino, Tsuru, Tobio) |
+| `311-banniere-niveau4-eclat-de-miroir-1280x720.png` | Bureau : bannière « Niveau 4 atteint ! — Éclat de miroir » |
+| `312-banniere-zone-revelee-akatsuki-1280x720.png` | Bureau : bannière « Zone révélée » pour Akatsuki à l'acceptation de q12 |
+| `313-village-akatsuki-1280x720.png` | Bureau : Akatsuki, boutique de Sumire, maisons, torii et habitants (Ancienne Hoshi, Sumire, Riku) |
+| `314-enigme-indice-reessayer-1280x720.png` | Bureau : énigme d'Hoshi, mauvaise réponse, indice et bouton « Réessayer » |
+| `315-banniere-niveau6-lueur-aurore-1280x720.png` | Bureau : bannière « Niveau 6 atteint ! — Récolte abondante · Lueur d'aurore » |
+| `316-lanternes-celestes-akatsuki-1280x720.png` | Bureau : lanternes célestes d'Akatsuki allumées à la Lueur d'aurore (q13, 3/3) |
+| `317-banniere-niveau8-melodie-1280x720.png` | Bureau : bannière « Niveau 8 atteint ! — Mélodie du tambour » |
+| `318-hud-sept-sorts-1280x720.png` | Bureau : HUD niveau 8 à sept sorts (F, G, H, T, Y, U, B), sans chevauchement avec la caméra |
+| `319-grande-lanterne-fete-1280x720.png` | Bureau : grande lanterne de la fête allumée sur la place du village (q15) |
+| `320-lanterne-du-voeu-1280x720.png` | Bureau : lanterne du vœu allumée près du sanctuaire (q16) |
+| `321-banniere-niveau10-benediction-1280x720.png` | Bureau : bannière « Niveau 10 atteint ! — Bénédiction du Grand Renard » |
+| `322-banniere-aventure-terminee-1280x720.png` | Bureau : bannière « Aventure terminée ! » après la seizième quête |
+| `323-boutique-kenta-niveau10-1280x720.png` | Bureau : Étal de Kenta au niveau 10 (200 kobans), les trois vêtements sont achetables |
+| `324-boutique-essai-capeline-1280x720.png` | Bureau : essai de la Capeline de paille dans la boutique (portrait et personnage, sans achat) |
+| `325-boutique-capeline-achetee-1280x720.png` | Bureau : capeline achetée et portée, toast « Acheté et porté » |
+| `326-jeu-tenue-achetee-1280x720.png` | Bureau : en jeu, capeline, tablier et foulard portés après achat |
+| `327-garde-robe-trois-pieces-1280x720.png` | Bureau : écran Garde-robe, portrait, trois catégories, pièces achetées marquées « Porté » |
+| `328-garde-robe-tenue-origine-1280x720.png` | Bureau : Garde-robe après « Tenue d'origine » (bandeau, robe, sans accessoire) |
+| `329-jeu-foulard-1280x720.png` | Bureau : en jeu, foulard porté depuis la Garde-robe |
+| `330-sac-portrait-foulard-1280x720.png` | Bureau : Sac, portrait du personnage avec le foulard (7e champ accessoire) |
+| `331-carte-agrandie-deux-villages-1280x720.png` | Bureau : carte illustrée agrandie, Yukimura et Akatsuki dans le cadre |
+| `332-trajet-carte-arrivee-yukimura-1280x720.png` | Bureau : clic sur la carte vers Yukimura, arrivée stabilisée à destination |
+| `333-ancienne-sauvegarde-100x90-reprise-1280x720.png` | Bureau : ancienne sauvegarde (grille 100 × 90, sans vêtements), grille migrée à 12 760 cases, tenue d'origine complétée |
+| `334-hud-niveau1-trois-sorts-820x1180.png` | Tablette : HUD niveau 1, trois sorts et menu à cinq boutons |
+| `335-boutique-kenta-niveau1-820x1180.png` | Tablette : Étal de Kenta, trois vêtements essayables |
+| `336-banniere-zone-revelee-yukimura-820x1180.png` | Tablette : bannière « Zone révélée » pour Yukimura |
+| `337-village-yukimura-820x1180.png` | Tablette : village de Yukimura et ses habitants |
+| `338-banniere-niveau4-eclat-de-miroir-820x1180.png` | Tablette : bannière « Niveau 4 atteint ! — Éclat de miroir » |
+| `339-banniere-zone-revelee-akatsuki-820x1180.png` | Tablette : bannière « Zone révélée » pour Akatsuki |
+| `340-village-akatsuki-820x1180.png` | Tablette : village d'Akatsuki et ses habitants |
+| `341-enigme-indice-reessayer-820x1180.png` | Tablette : énigme, indice et bouton « Réessayer » |
+| `342-banniere-niveau6-lueur-aurore-820x1180.png` | Tablette : bannière « Niveau 6 atteint ! » |
+| `343-lanternes-celestes-akatsuki-820x1180.png` | Tablette : lanternes célestes d'Akatsuki allumées |
+| `344-banniere-niveau8-melodie-820x1180.png` | Tablette : bannière « Niveau 8 atteint ! » |
+| `345-hud-sept-sorts-820x1180.png` | Tablette : HUD à sept sorts sur deux rangées (4 + 3), seulement 248 px de haut |
+| `346-grande-lanterne-fete-820x1180.png` | Tablette : grande lanterne de la fête allumée |
+| `347-lanterne-du-voeu-820x1180.png` | Tablette : lanterne du vœu allumée |
+| `348-banniere-niveau10-benediction-820x1180.png` | Tablette : bannière « Niveau 10 atteint ! » |
+| `349-banniere-aventure-terminee-820x1180.png` | Tablette : bannière « Aventure terminée ! » |
+| `350-boutique-kenta-niveau10-820x1180.png` | Tablette : Étal de Kenta au niveau 10 |
+| `351-boutique-essai-capeline-820x1180.png` | Tablette : essai de la Capeline de paille |
+| `352-boutique-capeline-achetee-820x1180.png` | Tablette : capeline achetée et portée |
+| `353-jeu-tenue-achetee-820x1180.png` | Tablette : en jeu, capeline, tablier et foulard |
+| `354-garde-robe-trois-pieces-820x1180.png` | Tablette : écran Garde-robe, trois catégories |
+| `355-garde-robe-tenue-origine-820x1180.png` | Tablette : Garde-robe, « Tenue d'origine » |
+| `356-jeu-foulard-820x1180.png` | Tablette : en jeu, foulard porté |
+| `357-sac-portrait-foulard-820x1180.png` | Tablette : Sac, portrait avec le foulard |
+| `358-carte-agrandie-deux-villages-820x1180.png` | Tablette : carte agrandie, Yukimura et Akatsuki dans le cadre |
+| `359-trajet-carte-arrivee-yukimura-820x1180.png` | Tablette : trajet depuis la carte, arrivée à Yukimura |
+| `360-ancienne-sauvegarde-100x90-reprise-820x1180.png` | Tablette : ancienne sauvegarde 100 × 90 reprise, grille migrée |
 | `prototype-iso.png` | Ancien prototype isométrique (avant MVP) |

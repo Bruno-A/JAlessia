@@ -92,13 +92,13 @@ export interface MapView {
 
 // --- Fenetre monde couverte par la carte (tout le territoire jouable + marges) ---
 const VIEW_MIN_X = -48;
-const VIEW_MAX_X = 52;
-const VIEW_MIN_Z = -64;
+const VIEW_MAX_X = 78;
+const VIEW_MIN_Z = -95;
 const VIEW_MAX_Z = 18;
-const WORLD_W = VIEW_MAX_X - VIEW_MIN_X; // 100
-const WORLD_D = VIEW_MAX_Z - VIEW_MIN_Z; // 82
-const WORLD_CX = (VIEW_MIN_X + VIEW_MAX_X) / 2; // 2
-const WORLD_CZ = (VIEW_MIN_Z + VIEW_MAX_Z) / 2; // -23
+const WORLD_W = VIEW_MAX_X - VIEW_MIN_X; // 126
+const WORLD_D = VIEW_MAX_Z - VIEW_MIN_Z; // 113
+const WORLD_CX = (VIEW_MIN_X + VIEW_MAX_X) / 2; // 15
+const WORLD_CZ = (VIEW_MIN_Z + VIEW_MAX_Z) / 2; // -38.5
 /** Marge de la feuille de parchemin autour de la fenetre monde (unites monde). */
 const SHEET_MARGIN = 2;
 /** Part du cadre que le glisse de la carte peut parcourir au maximum (chaque cote). */
@@ -112,6 +112,8 @@ const AREA_FILL: Record<string, string> = {
   ouest: "#e3e6bb",
   sources: "#cfe3dc",
   colline: "#dfe2bf",
+  yukimura: "#dbe7f2",
+  akatsuki: "#f2e2cf",
 };
 const CORRIDOR_FILL = "#d5e2bd";
 const SHEET_FILL = "#f8f1e0";
