@@ -3,6 +3,7 @@ import { EngravingBatch, xform } from "../engraving/batch";
 import {
   INK, PALE, SHADOW, GOLD, GOLD_DEEP, STONE, STONE_DARK, WOOD, WOOD_DARK, DOOR, LANTERN_GLOW, BELL, FLAME_OUTER,
   FLAME_INNER, TORII_RED, BLOSSOM, FLOWER_GOLD, FLOWER_ROSE, BERRY, HERB_LEAF, FROST_CORE, FROST_EDGE,
+  SCARF_RED, SCARF_TRIM,
 } from "../../palette";
 import type { AccessoryId, BodyId, EarsId, HatId, OutfitId, TailId } from "../../simulation/state";
 
@@ -754,10 +755,19 @@ function buildBodyBatch(look: KitsuneLook): EngravingBatch {
     addBar(b, [0.37 * W * WA, BY(0.665), BZ(0.2)], [pouchX - 0.095 * W, BY(0.525), pouchZ + 0.02 * W], 0.038 * W, WOOD_DARK);
     b.add(new THREE.TorusGeometry(0.05 * W, 0.02 * W, 6, 12), xform(pouchX - 0.095 * W, BY(0.54), pouchZ + 0.02 * W), GOLD);
   } else if (accessory === "foulard") {
-    // Foulard de renard : tour de cou corail et deux pans qui retombent sur la poitrine.
-    b.add(new THREE.TorusGeometry(0.225 * W * topW, 0.062 * W, 10, 20), xform(0, BY(1.04), 0, Math.PI / 2, 0, 0), TORII_RED);
-    b.add(new THREE.BoxGeometry(0.11 * W, 0.34 * H, 0.035 * W), xform(0.14 * W, BY(0.86), BZ(0.24), -0.12, 0, 0.1), TORII_RED);
-    b.add(new THREE.BoxGeometry(0.09 * W, 0.26 * H, 0.03 * W), xform(0.24 * W, BY(0.9), BZ(0.2), -0.08, 0, 0.18), TORII_RED);
+    // Foulard de renard : tour de cou rouge soutenu et liseré crème (lisible à l'échelle de jeu
+    // sur les robes pastel), nœud devant et deux pans bordés qui retombent sur la poitrine.
+    const ringR = 0.235 * W * topW;
+    b.add(new THREE.TorusGeometry(ringR, 0.078 * W, 12, 22), xform(0, BY(1.04), 0, Math.PI / 2, 0, 0), SCARF_RED);
+    b.add(new THREE.TorusGeometry(ringR, 0.024 * W, 8, 22), xform(0, BY(1.09), 0, Math.PI / 2, 0, 0), SCARF_TRIM);
+    b.add(unitSphere, xform(0.03 * W, BY(1.0), BZ(0.31), 0, 0, 0, 0.085 * W, 0.075 * W, 0.06 * W), SCARF_RED);
+    b.add(unitSphere, xform(0.03 * W, BY(1.0), BZ(0.335), 0, 0, 0, 0.048 * W, 0.043 * W, 0.036 * W), SCARF_TRIM);
+    const pan1 = xform(0.15 * W, BY(0.84), BZ(0.32), -0.12, 0, 0.12);
+    b.add(new THREE.BoxGeometry(0.15 * W, 0.42 * H, 0.045 * W), pan1.clone(), SCARF_RED);
+    b.add(new THREE.BoxGeometry(0.155 * W, 0.055 * H, 0.05 * W), pan1.clone().multiply(xform(0, -0.19 * H, 0)), SCARF_TRIM);
+    const pan2 = xform(0.27 * W, BY(0.89), BZ(0.28), -0.08, 0, 0.22);
+    b.add(new THREE.BoxGeometry(0.12 * W, 0.32 * H, 0.04 * W), pan2.clone(), SCARF_RED);
+    b.add(new THREE.BoxGeometry(0.125 * W, 0.05 * H, 0.045 * W), pan2.clone().multiply(xform(0, -0.145 * H, 0)), SCARF_TRIM);
   } else if (accessory === "moufles") {
     // Moufles de neige : deux poches de fourrure claire autour des mains, bordees de blanc.
     for (const side of [-1, 1]) {

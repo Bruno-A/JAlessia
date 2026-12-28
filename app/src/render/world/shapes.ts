@@ -103,7 +103,7 @@ export function ribbonGeometry(points: { x: number; z: number }[], halfWidth: nu
   return geo;
 }
 
-/** Bande de riviere qui suit riverZ(x), altitude y. */
+/** Bande de riviere qui suit riverZ(x), altitude y. Faces tournees vers le haut (+Y), comme ribbonGeometry. */
 export function riverRibbonGeometry(
   riverZ: (x: number) => number,
   xMin: number,
@@ -119,10 +119,12 @@ export function riverRibbonGeometry(
     const x1 = x0 + step;
     const z0 = riverZ(x0);
     const z1 = riverZ(x1);
-    const aL = [x0, y, z0 - halfWidth];
-    const aR = [x0, y, z0 + halfWidth];
-    const bL = [x1, y, z1 - halfWidth];
-    const bR = [x1, y, z1 + halfWidth];
+    // Meme ordre que ribbonGeometry : cote « +z » en premier, sinon la normale pointe vers le bas
+    // et le ruban est elimine par le back-face culling (riviere et berges invisibles vues de dessus).
+    const aL = [x0, y, z0 + halfWidth];
+    const aR = [x0, y, z0 - halfWidth];
+    const bL = [x1, y, z1 + halfWidth];
+    const bR = [x1, y, z1 - halfWidth];
     positions.push(...aL, ...bL, ...bR, ...aL, ...bR, ...aR);
   }
   const geo = new THREE.BufferGeometry();

@@ -1734,6 +1734,19 @@ body.creation-mode #viewport canvas:active {
     font-size: 12.5px;
   }
 
+  /* Banniere : a droite, sous le menu, pour ne plus recouvrir la carte de quete (a gauche). */
+  .banner {
+    top: 130px;
+    left: auto;
+    right: 8px;
+    transform: translate(0, 0) scale(0.95);
+    max-width: calc(100% - 332px);
+  }
+
+  .banner.is-visible {
+    transform: translate(0, 0) scale(1);
+  }
+
   .hud-hint {
     display: none;
   }

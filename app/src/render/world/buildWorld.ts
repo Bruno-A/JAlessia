@@ -404,8 +404,8 @@ export function buildStaticWorld(): WorldRender {
     ground.add(edge, new THREE.Matrix4(), GROUND_PATH_EDGE, { toneShift: -0.26, outline: false });
   }
 
-  // Berges de la riviere
-  ground.add(riverRibbonGeometry(W.riverZ, -120, 120, W.RIVER_HALF_WIDTH + 0.55, 0.014, 2), new THREE.Matrix4(), GROUND_BANK, {
+  // Berges de la riviere (le ruban couvre tout le sol, de -134 a 166 en x)
+  ground.add(riverRibbonGeometry(W.riverZ, -134, 166, W.RIVER_HALF_WIDTH + 0.55, 0.014, 2), new THREE.Matrix4(), GROUND_BANK, {
     toneShift: -0.13,
     outline: false,
   });
@@ -430,7 +430,7 @@ export function buildStaticWorld(): WorldRender {
     toneShift: -0.02,
     seed: 2.1,
   });
-  const water = new THREE.Mesh(riverRibbonGeometry(W.riverZ, -120, 120, W.RIVER_HALF_WIDTH + 0.05, 0.045, 1.5), waterMat);
+  const water = new THREE.Mesh(riverRibbonGeometry(W.riverZ, -134, 166, W.RIVER_HALF_WIDTH + 0.05, 0.045, 1.5), waterMat);
   water.name = "water";
   water.frustumCulled = false;
   group.add(water);

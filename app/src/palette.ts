@@ -160,6 +160,9 @@ export const DRUM_SKIN = "#fff3d9";
 export const DRUM_RIM = "#c98f6a";
 export const DRUM_RIB = "#fa8d99";
 export const CACHE_RIBBON = "#f5a18f";
+// Foulard de renard : rouge soutenu et liseré crème, pour rester lisible sur les robes pastel.
+export const SCARF_RED = "#c93a52";
+export const SCARF_TRIM = "#fff0cf";
 export const ITEM_CRISTAL = "#bfe6ff";
 export const ITEM_GRAINE = "#ffdca8";
 export const ITEM_TAMBOUR = "#ffe08a";

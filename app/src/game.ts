@@ -91,6 +91,7 @@ import {
   loadWardrobe,
   lookOfCharacter,
   ownsClothing,
+  ownedClothingLook,
   refreshQuests,
   removeItem,
   removeWardrobeEntry,
@@ -1993,7 +1994,7 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
                     "De nouvelles routes s'ouvrent : le verger à l'ouest, le bocage à l'est, la colline aux carillons et les sources du Grand Renard.",
                     5600,
                   ),
-                7600,
+                4600,
               );
             }
             if (action.quest === "q12") {
@@ -2004,7 +2005,7 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
                     "Le sable de givre indique le chemin d'Akatsuki, à l'est de la colline aux carillons.",
                     5200,
                   ),
-                7600,
+                4600,
               );
             }
             if (QUEST_ORDER.every((id) => state!.quests[id] === "done")) {
@@ -2015,7 +2016,7 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
                     "Toutes les quêtes de Vicus Kitsune, de Yukimura et d'Akatsuki sont accomplies. Vous pouvez continuer à explorer librement.",
                     5600,
                   ),
-                7600,
+                4600,
               );
             }
             refreshAll();
@@ -3079,10 +3080,13 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
     },
     wearOutfit: (look: OutfitLook) => {
       if (!state || mode !== "playing") return;
-      state.character = applyLookToCharacter(state.character, look);
+      // Une tenue enregistree ne donne pas d'article payant : seuls les vetements achetes dans cette partie s'appliquent.
+      const next = ownedClothingLook(look, state.ownedClothes, lookOfCharacter(state.character));
+      const skipped = next.hat !== look.hat || next.outfit !== look.outfit || next.accessory !== look.accessory;
+      state.character = applyLookToCharacter(state.character, next);
       trialId = null;
       rebuildPlayerRig();
-      ui.toast("Tenue portée !");
+      ui.toast(skipped ? "Tenue portée — articles non achetés dans cette partie ignorés." : "Tenue portée !");
       refreshAll();
       save();
     },

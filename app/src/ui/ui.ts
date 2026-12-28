@@ -36,6 +36,7 @@ import {
   loadWardrobe,
   lookOfCharacter,
   ownsClothing,
+  ownedClothingLook,
   removeWardrobeEntry,
   shopStock,
   xpProgress,
@@ -322,6 +323,10 @@ export function createUI(): UI {
   let toastTimer = 0;
   let bannerTimer = 0;
   let bannerHideTimer = 0;
+  // File d'attente : une banniere qui arrive pendant qu'une autre s'affiche n'ecrase plus celle-ci,
+  // elle s'affiche a sa suite (l'annonce de niveau reste lisible en entier).
+  const bannerQueue: { title: string; sub: string; ms: number }[] = [];
+  let bannerBusy = false;
   let resetArmed = false;
   // Panneau Sac : cle de l'objet dont le detail est affiche sous la grille (null = aucune selection).
   let bagSelected: ItemId | null = null;
@@ -796,7 +801,9 @@ export function createUI(): UI {
         const row = el("div", "wardrobe-row");
         row.append(el("span", "wardrobe-name", entry.name));
         const wearBtn = btn("Porter", "btn-secondary btn-small", () => {
-          creationChar = applyLookToCharacter(creationChar, entry);
+          // A la creation, aucun vetement n'est achete : seules les pieces de base d'une tenue enregistree s'appliquent.
+          const look = ownedClothingLook(entry, [], lookOfCharacter(creationChar));
+          creationChar = applyLookToCharacter(creationChar, look);
           syncWheelFromCharacter(true);
           updateChoices();
           markCustom();
@@ -867,6 +874,29 @@ export function createUI(): UI {
   const panelBody = byId("panel-body");
   const bootEl = byId("boot");
   const bootText = byId("boot-text");
+
+  /** Affiche une banniere maintenant puis enchaine celles qui attendent (chacune pour sa duree `ms`). */
+  const showBannerNow = (title: string, sub: string, ms: number): void => {
+    bannerBusy = true;
+    bannerTitle.textContent = title;
+    bannerSub.textContent = sub;
+    bannerEl.classList.remove("hidden");
+    bannerEl.classList.add("is-visible");
+    window.clearTimeout(bannerTimer);
+    // Annule aussi le masquage differe d'une banniere precedente : sinon il cacherait celle-ci.
+    window.clearTimeout(bannerHideTimer);
+    bannerTimer = window.setTimeout(() => {
+      bannerEl.classList.remove("is-visible");
+      bannerHideTimer = window.setTimeout(() => {
+        const next = bannerQueue.shift();
+        if (next) showBannerNow(next.title, next.sub, next.ms);
+        else {
+          bannerEl.classList.add("hidden");
+          bannerBusy = false;
+        }
+      }, 350);
+    }, ms);
+  };
 
   // Boutons HUD
   byId("btn-journal").addEventListener("click", () => openPanel("journal"));
@@ -1536,17 +1566,11 @@ export function createUI(): UI {
       toastTimer = window.setTimeout(() => toastEl.classList.remove("is-visible"), 3200);
     },
     banner(title: string, sub = "", ms = 3600) {
-      bannerTitle.textContent = title;
-      bannerSub.textContent = sub;
-      bannerEl.classList.remove("hidden");
-      bannerEl.classList.add("is-visible");
-      window.clearTimeout(bannerTimer);
-      // Annule aussi le masquage differe d'une banniere precedente : sinon il cacherait celle-ci.
-      window.clearTimeout(bannerHideTimer);
-      bannerTimer = window.setTimeout(() => {
-        bannerEl.classList.remove("is-visible");
-        bannerHideTimer = window.setTimeout(() => bannerEl.classList.add("hidden"), 350);
-      }, ms);
+      if (bannerBusy) {
+        bannerQueue.push({ title, sub, ms });
+        return;
+      }
+      showBannerNow(title, sub, ms);
     },
     showWelcome(title: string, sub: string, actionLabel = "Commencer") {
       welcomeVisible = true;

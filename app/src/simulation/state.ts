@@ -728,8 +728,11 @@ export const FESTIVAL_DRUMS_TOTAL = 6;
 export const CACHES_TOTAL = 4;
 
 export function createInitialState(character: CharacterInfo, playerPos = { x: 0, z: 6.5, facing: Math.PI }): GameState {
+  // Une partie commence sans aucun vetement achete : seules des pieces de base sont portees.
+  const startLook = ownedClothingLook(lookOfCharacter(character), [], lookOfCharacter(character));
+  const startChar: CharacterInfo = { ...character, hat: startLook.hat, outfit: startLook.outfit, accessory: startLook.accessory };
   const state: GameState = {
-    character,
+    character: startChar,
     player: { ...playerPos },
     kobans: START_KOBANS,
     xp: 0,
@@ -758,7 +761,7 @@ export function createInitialState(character: CharacterInfo, playerPos = { x: 0,
     bellOwned: false,
     bellEquipped: false,
     ownedClothes: [],
-    originLook: { hat: character.hat, outfit: character.outfit, accessory: character.accessory },
+    originLook: { hat: startChar.hat, outfit: startChar.outfit, accessory: startChar.accessory },
     explored: encodeExplored(createExploredGrid(playerPos.x, playerPos.z)),
     playtime: 0,
     started: true,
@@ -1367,6 +1370,26 @@ export function applyLookToCharacter(c: CharacterInfo, look: OutfitLook): Charac
   return { name: c.name, preset: "custom", ...lookOfCharacter(valid) };
 }
 
+/** Une piece de boutique ne se porte que si elle a ete achetee dans la partie. */
+function ownedPiece<T extends string>(wanted: T, current: T, owned: readonly ClothingId[], base: T): T {
+  if (!isClothingId(wanted) || owned.includes(wanted)) return wanted;
+  return isClothingId(current) && !owned.includes(current) ? base : current;
+}
+
+/**
+ * Tenue reellement applicable a la partie : les articles de boutique non achetes sont ignores
+ * (l'emplacement garde la piece actuelle, ou la piece de base par defaut). L'apparence de base
+ * (fourrure, robe, ceinture, yeux, chapeau, tenue et accessoire de creation) reste libre.
+ */
+export function ownedClothingLook(look: OutfitLook, owned: readonly ClothingId[], current: OutfitLook): OutfitLook {
+  return {
+    ...look,
+    hat: ownedPiece(look.hat, current.hat, owned, DEFAULT_APPEARANCE.hat),
+    outfit: ownedPiece(look.outfit, current.outfit, owned, DEFAULT_APPEARANCE.outfit),
+    accessory: ownedPiece(look.accessory, current.accessory, owned, DEFAULT_APPEARANCE.accessory),
+  };
+}
+
 // --- Vetements achetes : possession, achat, port -------------------------------------------------
 
 export function ownsClothing(state: GameState, id: ClothingId): boolean {
@@ -1419,12 +1442,17 @@ function sanitizeClothes(raw: unknown): ClothingId[] {
   return out;
 }
 
+/** Tenue d'origine (couvre-chef, tenue, accessoire de creation) : uniquement des pieces de base. */
 function sanitizeOriginLook(raw: unknown, fallback: CharacterInfo): { hat: HatId; outfit: OutfitId; accessory: AccessoryId } {
   const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const hat = pickChoice<HatId>(o.hat, HAT_IDS, fallback.hat);
+  const outfit = pickChoice<OutfitId>(o.outfit, OUTFIT_IDS, fallback.outfit);
+  const accessory = pickChoice<AccessoryId>(o.accessory, ACCESSORY_IDS, fallback.accessory);
+  // Une piece de boutique n'est jamais une tenue d'origine : repli sur la piece de base.
   return {
-    hat: pickChoice<HatId>(o.hat, HAT_IDS, fallback.hat),
-    outfit: pickChoice<OutfitId>(o.outfit, OUTFIT_IDS, fallback.outfit),
-    accessory: pickChoice<AccessoryId>(o.accessory, ACCESSORY_IDS, fallback.accessory),
+    hat: isClothingId(hat) ? DEFAULT_APPEARANCE.hat : hat,
+    outfit: isClothingId(outfit) ? DEFAULT_APPEARANCE.outfit : outfit,
+    accessory: isClothingId(accessory) ? DEFAULT_APPEARANCE.accessory : accessory,
   };
 }
 
@@ -1434,26 +1462,30 @@ export function normalizeState(raw: GameState): GameState {
   // l'habillage ne contient ni oeil, ni couvre-chef, ni accessoire, etc.
   const fallbackChar = PRESET_DEFAULT();
   const base = createInitialState(fallbackChar, raw.player ?? { x: 0, z: 6.5, facing: Math.PI });
+  const ownedClothes = sanitizeClothes(raw.ownedClothes);
+  // Les articles de boutique ne se portent que s'ils ont ete achetes : une sauvegarde ne
+  // complete plus ownedClothes avec ce qui est porte (contournement de la garde-robe enregistree).
+  // Une sauvegarde portant un article non achete le remplace par la piece de base.
+  const savedChar = normalizeCharacter(raw.character, fallbackChar);
+  const cleanLook = ownedClothingLook(lookOfCharacter(savedChar), ownedClothes, lookOfCharacter(savedChar));
+  const character: CharacterInfo = { ...savedChar, hat: cleanLook.hat, outfit: cleanLook.outfit, accessory: cleanLook.accessory };
   const merged: GameState = {
     ...base,
     ...raw,
-    character: normalizeCharacter(raw.character, fallbackChar),
+    character,
     player: { ...base.player, ...raw.player },
     quests: { ...base.quests, ...raw.quests },
     flags: { ...base.flags, ...raw.flags },
     inventory: { ...base.inventory, ...raw.inventory },
     familiars: Array.isArray(raw.familiars) ? raw.familiars : [],
-    ownedClothes: sanitizeClothes(raw.ownedClothes),
-    originLook: sanitizeOriginLook(raw.originLook, base.character),
+    ownedClothes,
+    // Ancienne sauvegarde sans tenue d'origine enregistree : elle reprend l'apparence sauvegardee.
+    originLook: sanitizeOriginLook(raw.originLook, character),
   };
   merged.level = levelForXp(merged.xp);
   merged.kobans = typeof merged.kobans === "number" ? merged.kobans : START_KOBANS;
   merged.bellOwned = Boolean(raw.bellOwned);
   merged.bellEquipped = Boolean(raw.bellEquipped);
-  // Tout vetement porte est forcement possede (sauvegarde modifiee ou ancienne tenue de boutique).
-  for (const worn of [merged.character.hat, merged.character.outfit, merged.character.accessory]) {
-    if (isClothingId(worn) && !merged.ownedClothes.includes(worn)) merged.ownedClothes.push(worn);
-  }
   // Ancienne sauvegarde (sans memoire d'exploration) : le terrain autour du personnage est considere comme explore.
   // Une grille de l'ancien monde (72 x 74) est remappee exactement vers la grille agrandie.
   merged.explored = encodeExplored(exploredGridFrom(raw.explored, merged.player.x, merged.player.z));
