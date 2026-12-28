@@ -8,8 +8,10 @@ import { CAMERA_BOUNDS } from "../simulation/worldData";
  * au relachement, la vue reste la ou le geste s'est arrete jusqu'a un recentrage
  * (bouton, touche V) ou un deplacement du personnage.
  *
- * La plage de zoom s'etend jusqu'a une carte illustree : au-dela de MAP_ZOOM_START
- * (dezoome), le terrain laisse place a la carte ; en zoomant, on revient en vue de jeu.
+ * La plage de zoom s'etend jusqu'a la carte illustree : au-dela de MAP_ZOOM_START
+ * (dezoome), le terrain laisse place a la carte detaillee du territoire (niveau 1) ;
+ * au-dela de MAP2_ZOOM_START, elle cede la place a la carte regionale simplifiee
+ * (niveau 2). En zoomant, on revient en vue de jeu.
  */
 
 export interface CameraRig {
@@ -61,16 +63,29 @@ const DISTANCE = 46;
  */
 export const PAN_KEEP_VISIBLE = 0.72;
 
-/** Bornes du zoom : rapproche (0,62) jusqu'au dezoom carte (2,6). */
+/** Bornes du zoom : rapproche (0,62) jusqu'au dezoom carte regionale (3,5). */
 export const ZOOM_MIN = 0.62;
-export const ZOOM_MAX = 2.6;
+export const ZOOM_MAX = 3.5;
 /** A partir de ce dezoom, le terrain bascule en carte illustree (fondu jusqu'a MAP_ZOOM_FULL). */
 export const MAP_ZOOM_START = 1.85;
 export const MAP_ZOOM_FULL = 2.0;
+/**
+ * Second niveau de carte (carte regionale, villages simplifies) : en dezoomant davantage,
+ * la carte du territoire cede la place a la carte regionale (fondu entre START et FULL).
+ * Un cran de « − » multiplie le zoom par 1,16 : depuis la vue de jeu, le 5e cran (2,10)
+ * montre le niveau 1, le 7e (2,83) montre le niveau 2 en entier.
+ */
+export const MAP2_ZOOM_START = 2.5;
+export const MAP2_ZOOM_FULL = 2.7;
 
 /** Opacite de la carte pour un facteur de zoom donne : 0 = vue de jeu, 1 = carte pleine. */
 export function mapBlendAt(zoomFactor: number): number {
   return Math.max(0, Math.min(1, (zoomFactor - MAP_ZOOM_START) / (MAP_ZOOM_FULL - MAP_ZOOM_START)));
+}
+
+/** Fondu vers la carte regionale (niveau 2) : 0 = carte detaillee, 1 = carte regionale. */
+export function mapLevel2BlendAt(zoomFactor: number): number {
+  return Math.max(0, Math.min(1, (zoomFactor - MAP2_ZOOM_START) / (MAP2_ZOOM_FULL - MAP2_ZOOM_START)));
 }
 
 export function createCameraRig(initialTarget = new THREE.Vector3(0, 0.8, 2)): CameraRig {

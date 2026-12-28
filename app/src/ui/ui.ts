@@ -1080,7 +1080,7 @@ export function createUI(): UI {
       add("Mélodie du tambour (niv. 8)", "Touche B — fait vibrer les tambours de fête");
       add("Pouvoir du familier", "Bouton « Familier » ou touche R — éveille les braseros ; au niveau 3, renifle et fouille les cachettes");
       add("Boutiques", "Kenta (Vicus Kitsune), Tsuru (Yukimura), Sumire (Akatsuki) : vêtements à essayer avant achat");
-      add("Caméra", "Boutons ⟲ ⟳ (+ / −) ou molette et pincement à deux doigts ; dézoomez jusqu'à la carte illustrée");
+      add("Caméra", "Boutons ⟲ ⟳ (+ / −) ou molette et pincement à deux doigts ; dézoomez jusqu'à la carte illustrée, puis encore pour la carte régionale des villages");
       add("Carte", "Sur la carte : touchez un lieu pour y envoyer le personnage, faites glisser pour déplacer la carte");
       add("Menus", "Boutons Journal, Sac, Familiers, Garde-robe, Paramètres (touches J, I, C, O, P)");
       helpBody.append(

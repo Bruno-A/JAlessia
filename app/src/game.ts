@@ -2849,6 +2849,8 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
 
     const zoomNow = cameraRig.zoom();
     if (zoomNow <= MAP_ZOOM_START) lastGameZoom = zoomNow;
+    // Niveau de carte (1 = village detaille, 2 = carte regionale) selon le dezoom courant.
+    mapView.setZoom(zoomNow);
     cameraRig.follow(state.player.x, W.groundHeight(state.player.x, state.player.z), state.player.z);
     cameraRig.update(dt);
 
@@ -3252,6 +3254,8 @@ export async function startGameApp(container: HTMLElement): Promise<GameHandle> 
         pan: () => mapView.pan(),
         resetPan: () => mapView.resetPan(),
         info: () => mapView.info(),
+        level: () => mapView.level(),
+        levelBlend: () => mapView.levelBlend(),
         worldToScreen: (x: number, z: number) => mapView.worldToScreen(x, z),
         screenToWorld: (x: number, y: number) => mapView.screenToWorld(x, y),
         objectives: () => (state ? buildMapState().objectives : []),
